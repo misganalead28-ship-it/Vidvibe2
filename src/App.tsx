@@ -3,9 +3,9 @@ import { Home, Inbox, PlusSquare, Search, User, Users } from 'lucide-react';
 import * as cloud from './cloud';
 import { FeedView } from './components/FeedView';
 import { Chat, Friends, InboxView, Profile, UserPage } from './components/SocialViews';
+import { CreatorStudio } from './components/CreatorStudio';
 import { LiveRoom } from './components/LiveRoom';
 import { SplashScreen } from './components/SplashScreen';
-import { UploadView } from './components/UploadView';
 import type {
   FeedPost,
   LiveRoomDoc,
@@ -91,6 +91,7 @@ export default function App() {
     new URLSearchParams(window.location.search).get('live')
   );
   const [isLive, setIsLive] = useState(false);
+  const [studioOpen, setStudioOpen] = useState(false);
   const [view, setView] = useState<string | null>(null);
   const [chat, setChat] = useState<string | null>(null);
   const [messages, setMessages] = useState<MessageDoc[]>([]);
@@ -368,21 +369,18 @@ export default function App() {
                   toast={toast}
                 />
               )}
-              {tab === 'upload' && !me && (
-                <div className="p-6 text-center">
+              {tab === 'upload' && (
+                <div className="p-6 text-center space-y-3">
+                  <p className="text-sm text-slate-400">
+                    Open the studio to record with filters or pick a video.
+                  </p>
                   <button
-                    onClick={cloud.login}
+                    onClick={() => setStudioOpen(true)}
                     className="px-6 py-3 rounded-full bg-amber-500 text-slate-900 font-bold"
                   >
-                    Sign in with Google to post
+                    Open Camera & Create
                   </button>
                 </div>
-              )}
-              {tab === 'upload' && me && sending !== null && (
-                <p className="p-6 text-center">Your post is still uploading.</p>
-              )}
-              {tab === 'upload' && me && sending === null && (
-                <UploadView onAdd={add} creator={name.trim() || 'Guest'} />
               )}
               {tab === 'profile' && (
                 <Profile
@@ -418,6 +416,14 @@ export default function App() {
               key={key}
               aria-label={label}
               onClick={() => {
+                if (key === 'upload') {
+                  if (sending !== null) {
+                    toast('Your post is still uploading.');
+                    return;
+                  }
+                  setStudioOpen(true);
+                  return;
+                }
                 setTab(key);
                 setView(null);
                 setChat(null);
@@ -444,6 +450,17 @@ export default function App() {
             </button>
           ))}
         </nav>
+
+        {studioOpen && (
+          <CreatorStudio
+            onClose={() => setStudioOpen(false)}
+            onAdd={add}
+            creator={name.trim() || 'Guest'}
+            signedIn={!!me}
+            onSignIn={cloud.login}
+            toast={toast}
+          />
+        )}
 
         {note && (
           <div

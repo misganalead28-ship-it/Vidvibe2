@@ -8,7 +8,7 @@ const MAX_MB = 100;
 const FIELD =
   'w-full mt-2 rounded-2xl p-3 text-base focus:outline-none';
 
-const FILTERS: [string, string][] = [
+export const FILTERS: [string, string][] = [
   ['none', 'Original'],
   ['grayscale(1)', 'B&W'],
   ['sepia(0.6)', 'Warm'],
@@ -67,13 +67,62 @@ const EMPTY: DraftState = {
   contact: '',
 };
 
+export interface UploadInitialDraft {
+  file?: File | null;
+  kind?: MediaKind;
+  filter?: string;
+  music?: string;
+  speed?: number;
+  text?: string;
+  textStyle?: TextStyle;
+  cat?: PostCategory;
+  caption?: string;
+}
+
+export interface SavedDraftMeta {
+  id: string;
+  caption: string;
+  text: string;
+  filter: string;
+  music: string;
+  cat: PostCategory;
+  savedAt: number;
+}
+
 interface UploadViewProps {
   onAdd: (payload: PublishPayload) => void;
   creator: string;
+  initialDraft?: UploadInitialDraft | null;
+  onSaveDraft?: (draft: SavedDraftMeta) => void;
+  signedIn?: boolean;
+  onSignIn?: () => void;
 }
 
-export function UploadView({ onAdd, creator: _creator }: UploadViewProps) {
-  const [f, setF] = useState<DraftState>(EMPTY);
+export function UploadView({
+  onAdd,
+  creator: _creator,
+  initialDraft,
+  onSaveDraft,
+  signedIn = true,
+  onSignIn,
+}: UploadViewProps) {
+  const [f, setF] = useState<DraftState>(() => {
+    if (!initialDraft) return EMPTY;
+    const file = initialDraft.file || null;
+    return {
+      ...EMPTY,
+      file,
+      kind: initialDraft.kind || (file?.type.startsWith('image/') ? 'image' : 'video'),
+      url: file ? URL.createObjectURL(file) : '',
+      filter: initialDraft.filter || 'none',
+      music: initialDraft.music || '',
+      speed: initialDraft.speed || 1,
+      text: initialDraft.text || '',
+      textStyle: initialDraft.textStyle || {},
+      cat: initialDraft.cat || 'News',
+      caption: initialDraft.caption || '',
+    };
+  });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const captionRef = useRef<HTMLTextAreaElement | null>(null);
@@ -119,6 +168,10 @@ export function UploadView({ onAdd, creator: _creator }: UploadViewProps) {
 
   const submit = () => {
     if (busy) return;
+    if (!signedIn) {
+      onSignIn?.();
+      return;
+    }
     if (!f.file) {
       setError('Choose a photo or video first.');
       return;
@@ -520,14 +573,35 @@ export function UploadView({ onAdd, creator: _creator }: UploadViewProps) {
         </p>
       )}
 
-      <button
-        type="button"
-        onClick={submit}
-        disabled={busy}
-        className="w-full py-4 rounded-2xl bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-900 font-extrabold shadow-lg disabled:opacity-60"
-      >
-        {busy ? 'Uploading...' : 'Post'}
-      </button>
+      <div className="flex gap-2">
+        {onSaveDraft && (
+          <button
+            type="button"
+            onClick={() =>
+              onSaveDraft({
+                id: String(Date.now()),
+                caption: f.caption.trim(),
+                text: f.text.trim(),
+                filter: f.filter,
+                music: f.music === 'own' ? '' : f.music,
+                cat: f.cat,
+                savedAt: Date.now(),
+              })
+            }
+            className="px-4 py-4 rounded-2xl bg-slate-800 border border-slate-700 font-bold text-sm shrink-0"
+          >
+            Draft
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={submit}
+          disabled={busy}
+          className="flex-1 py-4 rounded-2xl bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-900 font-extrabold shadow-lg disabled:opacity-60"
+        >
+          {busy ? 'Uploading...' : !signedIn ? 'Sign in to Post' : 'Post'}
+        </button>
+      </div>
     </div>
   );
 }
