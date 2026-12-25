@@ -48,7 +48,7 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 
-const CLOUDINARY_URL = 'https://api.cloudinary.com/v1_1/f6lrerbz/auto/upload';
+const CLOUDINARY_BASE = 'https://api.cloudinary.com/v1_1/f6lrerbz';
 const CLOUDINARY_PRESET = 'Vidvibe';
 
 type ErrorListener = (message: string, code?: string) => void;
@@ -140,20 +140,56 @@ async function compressImage(file: File): Promise<Blob | File> {
 
 interface CloudinaryResult {
   secure_url: string;
+  public_id?: string;
+  existing?: boolean;
   error?: { message?: string };
 }
 
-async function uploadToCloud(
+function makeUploadFilename(file: Blob | File, resourceType: 'image' | 'video' | 'auto'): {
+  base: string;
+  filename: string;
+} {
+  const uid = auth.currentUser?.uid?.slice(0, 6) || 'u';
+  const rand = Math.random().toString(36).slice(2, 9);
+  const base = `vv_${uid}_${Date.now()}_${rand}`;
+  const origName = file instanceof File ? file.name : '';
+  const origExt = origName.includes('.') ? origName.split('.').pop()?.toLowerCase() : '';
+  const mime = file.type || '';
+  const ext =
+    origExt ||
+    (mime.includes('png')
+      ? 'png'
+      : mime.includes('webp')
+      ? 'webp'
+      : mime.includes('mp4')
+      ? 'mp4'
+      : mime.includes('webm')
+      ? 'webm'
+      : mime.includes('quicktime')
+      ? 'mov'
+      : resourceType === 'video'
+      ? 'mp4'
+      : resourceType === 'image'
+      ? 'jpg'
+      : 'bin');
+  return { base, filename: `${base}.${ext}` };
+}
+
+function sendCloudinaryRequest(
+  endpoint: string,
   file: Blob | File,
-  onProgress: (pct: number) => void
+  filename: string,
+  onProgress: (pct: number) => void,
+  publicId?: string
 ): Promise<CloudinaryResult> {
   const form = new FormData();
-  form.append('file', file);
+  form.append('file', file, filename);
   form.append('upload_preset', CLOUDINARY_PRESET);
+  if (publicId) form.append('public_id', publicId);
 
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', CLOUDINARY_URL);
+    xhr.open('POST', endpoint);
     xhr.upload.onprogress = (ev) => {
       if (ev.lengthComputable) onProgress(Math.round((ev.loaded / ev.total) * 100));
     };
@@ -172,6 +208,32 @@ async function uploadToCloud(
   });
 }
 
+async function uploadToCloud(
+  file: Blob | File,
+  onProgress: (pct: number) => void,
+  resourceType: 'image' | 'video' | 'auto' = 'auto'
+): Promise<CloudinaryResult> {
+  const endpoint = `${CLOUDINARY_BASE}/${resourceType}/upload`;
+  const { base, filename } = makeUploadFilename(file, resourceType);
+  let res = await sendCloudinaryRequest(endpoint, file, filename, onProgress);
+
+  // If the unsigned preset matched an existing file (e.g. fixed public_id or non-unique filename),
+  // retry once with an explicit unique public_id instead of silently returning the wrong image!
+  if (res.existing) {
+    try {
+      res = await sendCloudinaryRequest(endpoint, file, filename, onProgress, base);
+    } catch {
+      // fall through to clear error message below
+    }
+    if (res.existing) {
+      throw new Error(
+        'Cloudinary preset "Vidvibe" is returning an old file. In Cloudinary → Settings → Upload → Upload presets → Vidvibe, clear any fixed Public ID and turn ON "Unique filename".'
+      );
+    }
+  }
+  return res;
+}
+
 export async function publish(
   payload: PublishPayload,
   onProgress: (pct: number) => void
@@ -179,12 +241,13 @@ export async function publish(
   const user = auth.currentUser;
   if (!user) throw new Error('Please sign in first.');
   const id = String(Date.now());
-  const mediaFile = payload.kind === 'image' ? await compressImage(payload.file) : payload.file;
-  const uploaded = await uploadToCloud(mediaFile, onProgress);
+  const isImage = payload.kind === 'image';
+  const mediaFile = isImage ? await compressImage(payload.file) : payload.file;
+  const uploaded = await uploadToCloud(mediaFile, onProgress, isImage ? 'image' : 'video');
   const music = payload.musicFile
-    ? (await uploadToCloud(payload.musicFile, () => {})).secure_url
+    ? (await uploadToCloud(payload.musicFile, () => {}, 'auto')).secure_url
     : payload.music || '';
-  const transform = payload.kind === 'image' ? 'f_jpg,q_auto' : 'f_mp4,vc_h264,q_auto';
+  const transform = isImage ? 'f_jpg,q_auto' : 'f_mp4,vc_h264,q_auto';
   const src = uploaded.secure_url.replace('/upload/', `/upload/${transform}/`);
 
   await setDoc(doc(db, 'posts', id), {
@@ -251,7 +314,7 @@ export const saveProfile = (data: Partial<PersonProfile>) => {
 };
 
 export const uploadImage = async (file: File): Promise<string> =>
-  (await uploadToCloud(await compressImage(file), () => {})).secure_url;
+  (await uploadToCloud(await compressImage(file), () => {}, 'image')).secure_url;
 
 export const watchMessages = (uid: string, cb: (messages: MessageDoc[]) => void) =>
   onSnapshot(
