@@ -309,16 +309,23 @@ export function LiveRoom({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeRoomId, room]);
 
-  // If opened from an invite link (?live=ROOM_ID), auto-join that room
+  // If opened from an invite link, banner, inbox, or chat (?live=ROOM_ID), auto-join that room (and seat if invited)
   useEffect(() => {
     if (!initialRoomId || !me) return;
     const target = rooms.find((r) => r.id === initialRoomId);
     if (target) {
+      const invited = (target.invitedUids || []).includes(me.uid);
       setActiveRoomId(target.id);
       cloud.joinLiveRoomViewer(target.id);
+      if (invited && !(target.guests || []).some((g) => g.uid === me.uid)) {
+        cloud.joinGuestSeatDirect(target.id, profile).then((res) => {
+          if (res.ok) toast('You joined the Guest Room!');
+          else if (res.error) toast(res.error);
+        });
+      }
       onClearInitialRoom();
     }
-  }, [initialRoomId, me, rooms, onClearInitialRoom]);
+  }, [initialRoomId, me, rooms, onClearInitialRoom, profile, toast]);
 
   // Acquire or release local media when stage status changes inside an active room
   useEffect(() => {
@@ -545,7 +552,7 @@ export function LiveRoom({
       return;
     }
     try {
-      const id = await cloud.createLiveRoom(title, profile);
+      const id = await cloud.createLiveRoom(title, profile, allowGuestRequests);
       prevOnStageRef.current = true;
       setActiveRoomId(id);
       setTitle('');
@@ -573,10 +580,10 @@ export function LiveRoom({
     await cloud.joinLiveRoomViewer(targetRoom.id);
     if (asGuest && (targetRoom.invitedUids || []).includes(me.uid)) {
       setJoiningGuest(true);
-      const ok = await cloud.joinGuestSeatDirect(targetRoom.id, profile);
+      const res = await cloud.joinGuestSeatDirect(targetRoom.id, profile);
       setJoiningGuest(false);
-      if (ok) toast('Joined Guest Room!');
-      else toast('Guest room is full (max 4 live seats).');
+      if (res.ok) toast('Joined Guest Room!');
+      else toast(res.error || 'Could not join Guest Room.');
     }
   };
 
@@ -775,6 +782,35 @@ export function LiveRoom({
             )}
           </div>
         </div>
+
+        {/* Incoming Live Invitations in Lobby */}
+        {invitedRooms.length > 0 && (
+          <div className="absolute top-16 inset-x-3 z-20 space-y-1.5">
+            {invitedRooms.slice(0, 2).map((r) => (
+              <div
+                key={r.id}
+                className="flex items-center gap-2.5 p-2.5 rounded-2xl bg-black/50 backdrop-blur-md border border-amber-400/60 shadow-xl"
+              >
+                <span className="w-2 h-2 rounded-full bg-[#ff2d55] animate-pulse shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <p className="text-[10px] font-extrabold text-amber-300 uppercase">
+                    Live Guest Invite
+                  </p>
+                  <p className="text-xs font-bold truncate">
+                    {r.hostName}: {r.title}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleJoinRoom(r, true)}
+                  className="px-3 py-1 rounded-full bg-amber-500 text-slate-900 text-xs font-extrabold shrink-0"
+                >
+                  Join
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* Sleek glassmorphic floating control layer over the live camera */}
         <div className="absolute inset-x-3 bottom-[84px] z-20 space-y-2">
@@ -979,12 +1015,39 @@ export function LiveRoom({
       return bFollow - aFollow;
     });
 
-  const gridClass =
-    seats.length <= 1
-      ? 'grid-cols-1'
-      : seats.length === 2
-      ? 'grid-cols-1 grid-rows-2'
-      : 'grid-cols-2 grid-rows-2';
+  const openSeatCount = Math.max(0, 4 - seats.length);
+  const requestsEnabled = room.allowGuestRequests !== false;
+  const gridClass = seats.length <= 1 ? 'grid-cols-1' : 'grid-cols-2 grid-rows-2';
+
+  const handleEmptySlotTap = async () => {
+    if (isHost) {
+      setSheet(pendingRequests.length > 0 ? 'guests' : 'invite');
+      return;
+    }
+    if (isGuest) {
+      setSheet('guests');
+      return;
+    }
+    if (isInvited) {
+      setJoiningGuest(true);
+      const res = await cloud.joinGuestSeatDirect(room.id, profile);
+      setJoiningGuest(false);
+      if (res.ok) toast('You are live in the Guest Room!');
+      else toast(res.error || 'Could not join Guest Room.');
+      return;
+    }
+    if (hasRequestedGuest) {
+      setSheet('guests');
+      return;
+    }
+    if (!requestsEnabled) {
+      toast('Host turned off guest requests.');
+      return;
+    }
+    const res = await cloud.requestGuestSeat(room.id, profile);
+    if (res.ok) toast('Guest request sent to host!');
+    else toast(res.error || 'Could not send request.');
+  };
 
   return (
     <div className="relative h-full flex flex-col bg-[#08080b] text-white overflow-hidden">
@@ -996,18 +1059,19 @@ export function LiveRoom({
         <div className="flex-1 min-w-0">
           <p className="text-xs font-bold truncate">{room.title}</p>
           <p className="text-[10px] text-white/65">
-            {room.viewers?.length || 1} watching · {seats.length}/4 in Guest Room
+            {room.viewers?.length || 1} watching · {seats.length}/4 seats
           </p>
         </div>
         <button
           type="button"
           onClick={() => setSheet(sheet === 'guests' ? 'none' : 'guests')}
-          className="relative p-2 rounded-full bg-white/10 hover:bg-white/20 shrink-0"
+          className="relative px-2.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 shrink-0 inline-flex items-center gap-1 text-[11px] font-bold"
           aria-label="Guest Room"
         >
-          <Users size={16} />
+          <Users size={14} />
+          <span>{seats.length}/4</span>
           {isHost && pendingRequests.length > 0 && (
-            <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-red-600 text-[10px] font-extrabold flex items-center justify-center">
+            <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-[10px] font-extrabold flex items-center justify-center animate-pulse">
               {pendingRequests.length}
             </span>
           )}
@@ -1038,7 +1102,58 @@ export function LiveRoom({
         </div>
       )}
 
-      {/* Stage Video Grid */}
+      {/* Floating Guest Request Banner for Host */}
+      {isHost && pendingRequests.length > 0 && (
+        <div className="px-2.5 pt-2 z-10">
+          {pendingRequests.slice(0, 1).map((req) => (
+            <div
+              key={req.uid}
+              className="flex items-center gap-2 p-2 rounded-2xl bg-black/70 backdrop-blur-md border border-amber-400/60 shadow-lg"
+            >
+              <div className="w-8 h-8 rounded-full bg-emerald-800 text-white font-bold flex items-center justify-center overflow-hidden shrink-0 text-xs">
+                {req.photo ? (
+                  <img
+                    src={req.photo}
+                    alt={req.name}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  req.name.charAt(0)
+                )}
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-[11px] font-extrabold text-amber-300 leading-tight">
+                  Guest Request {pendingRequests.length > 1 ? `(${pendingRequests.length})` : ''}
+                </p>
+                <p className="text-xs font-semibold truncate">{req.name} wants to join</p>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await cloud.acceptGuestSeat(room.id, req);
+                  if (res.ok) toast(`${req.name} joined the Guest Room!`);
+                  else toast(res.error || 'Could not accept guest.');
+                }}
+                className="px-2.5 py-1 rounded-full bg-amber-500 text-slate-900 text-[11px] font-extrabold shrink-0"
+              >
+                Accept
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await cloud.cancelGuestRequest(room.id, req.uid);
+                }}
+                className="px-2.5 py-1 rounded-full bg-white/15 text-white text-[11px] font-bold shrink-0"
+              >
+                Decline
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Stage Video Grid with Empty Guest Seat Slots */}
       <div className={`flex-1 min-h-0 p-2 grid gap-2 ${gridClass}`}>
         {seats.map((seat) => {
           const self = seat.uid === myUid;
@@ -1061,7 +1176,44 @@ export function LiveRoom({
             />
           );
         })}
+
+        {/* Multi-guest grid: show open seat slots directly in the 2x2 stage */}
+        {seats.length >= 2 &&
+          Array.from({ length: openSeatCount }).map((_, idx) => (
+            <button
+              key={`empty-grid-${idx}`}
+              type="button"
+              onClick={handleEmptySlotTap}
+              className="rounded-2xl bg-white/5 hover:bg-white/10 border border-dashed border-white/25 flex flex-col items-center justify-center gap-1.5 text-white/80 transition"
+            >
+              <span className="w-10 h-10 rounded-full bg-white/10 border border-white/20 flex items-center justify-center">
+                <UserPlus size={18} />
+              </span>
+              <span className="text-[11px] font-bold">
+                {isHost ? 'Add Guest' : isInvited ? 'Join Seat' : 'Request Seat'}
+              </span>
+            </button>
+          ))}
       </div>
+
+      {/* Solo host view: clear 3-seat Guest Room strip right under host video */}
+      {seats.length === 1 && (
+        <div className="px-2 pb-1.5 grid grid-cols-3 gap-2">
+          {Array.from({ length: 3 }).map((_, idx) => (
+            <button
+              key={`empty-strip-${idx}`}
+              type="button"
+              onClick={handleEmptySlotTap}
+              className="h-14 rounded-2xl bg-white/8 hover:bg-white/15 backdrop-blur-sm border border-dashed border-white/25 flex items-center justify-center gap-1.5 text-white/85 transition"
+            >
+              <UserPlus size={14} className="text-amber-400 shrink-0" />
+              <span className="text-[11px] font-bold truncate">
+                {isHost ? `Guest ${idx + 1}` : isInvited ? 'Join Seat' : 'Join'}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Inline Effects Picker inside Active Room */}
       {onStage && sheet === 'effects' && (
@@ -1101,8 +1253,13 @@ export function LiveRoom({
               <span>Allow guest requests</span>
               <input
                 type="checkbox"
-                checked={allowGuestRequests}
-                onChange={(e) => setAllowGuestRequests(e.target.checked)}
+                checked={room.allowGuestRequests !== false}
+                onChange={async (e) => {
+                  const next = e.target.checked;
+                  setAllowGuestRequests(next);
+                  const res = await cloud.setRoomAllowGuestRequests(room.id, next);
+                  if (!res.ok) toast(res.error || 'Could not save setting.');
+                }}
               />
             </label>
             <div className="flex items-center gap-2">
@@ -1210,35 +1367,40 @@ export function LiveRoom({
               disabled={joiningGuest}
               onClick={async () => {
                 setJoiningGuest(true);
-                const ok = await cloud.joinGuestSeatDirect(room.id, profile);
+                const res = await cloud.joinGuestSeatDirect(room.id, profile);
                 setJoiningGuest(false);
-                if (ok) toast('You are live in the Guest Room!');
-                else toast('Guest Room is full.');
+                if (res.ok) toast('You are live in the Guest Room!');
+                else toast(res.error || 'Could not join Guest Room.');
               }}
               className="px-3 py-1.5 rounded-full bg-amber-500 text-slate-900 text-xs font-extrabold whitespace-nowrap shrink-0"
             >
-              {joiningGuest ? 'Joining...' : 'Join Guest Room'}
+              {joiningGuest ? 'Joining...' : 'Join Guest'}
             </button>
           ) : hasRequestedGuest ? (
             <button
               type="button"
-              onClick={() => cloud.cancelGuestRequest(room.id)}
+              onClick={async () => {
+                const res = await cloud.cancelGuestRequest(room.id);
+                if (res.ok) toast('Request cancelled');
+                else toast(res.error || 'Could not cancel request.');
+              }}
               className="px-3 py-1.5 rounded-full bg-white/15 text-white text-xs font-bold whitespace-nowrap shrink-0"
             >
-              Requested · Cancel
+              Cancel Req
             </button>
-          ) : (
+          ) : requestsEnabled ? (
             <button
               type="button"
-              onClick={() => {
-                cloud.requestGuestSeat(room.id, profile);
-                toast('Guest Room request sent!');
+              onClick={async () => {
+                const res = await cloud.requestGuestSeat(room.id, profile);
+                if (res.ok) toast('Guest request sent to host!');
+                else toast(res.error || 'Could not send request.');
               }}
               className="px-3 py-1.5 rounded-full bg-emerald-800 text-white text-xs font-bold whitespace-nowrap shrink-0"
             >
               Request Guest
             </button>
-          )}
+          ) : null}
 
           <input
             value={chatText}
@@ -1329,8 +1491,9 @@ export function LiveRoom({
                       <button
                         type="button"
                         onClick={async () => {
-                          const ok = await cloud.acceptGuestSeat(room.id, req);
-                          if (!ok) toast('Guest Room is full (max 4 seats).');
+                          const res = await cloud.acceptGuestSeat(room.id, req);
+                          if (res.ok) toast(`${req.name} joined the Guest Room!`);
+                          else toast(res.error || 'Could not accept guest.');
                         }}
                         className="px-3 py-1 rounded-full bg-amber-500 text-slate-900 text-xs font-extrabold"
                       >
@@ -1339,7 +1502,7 @@ export function LiveRoom({
                       <button
                         type="button"
                         onClick={() => cloud.cancelGuestRequest(room.id, req.uid)}
-                        className="px-3 py-1 rounded-full bg-slate-800 text-xs font-bold"
+                        className="px-3 py-1 rounded-full bg-slate-800 text-white text-xs font-bold"
                       >
                         Decline
                       </button>
@@ -1348,19 +1511,35 @@ export function LiveRoom({
                 </div>
               )}
 
+              {isHost && openSeatCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSheet('invite')}
+                  className="w-full py-2.5 rounded-2xl bg-amber-500 text-slate-900 font-extrabold text-sm flex items-center justify-center gap-1.5"
+                >
+                  <UserPlus size={16} /> Invite Friend to Open Seat ({openSeatCount} left)
+                </button>
+              )}
+
               {!isHost && !isGuest && seats.length < 4 && (
                 <button
                   type="button"
                   onClick={async () => {
                     if (isInvited) {
-                      const ok = await cloud.joinGuestSeatDirect(room.id, profile);
-                      if (ok) {
+                      const res = await cloud.joinGuestSeatDirect(room.id, profile);
+                      if (res.ok) {
                         toast('Joined Guest Room!');
                         setSheet('none');
+                      } else {
+                        toast(res.error || 'Could not join Guest Room.');
                       }
                     } else if (!hasRequestedGuest) {
-                      await cloud.requestGuestSeat(room.id, profile);
-                      toast('Guest Room request sent!');
+                      const res = await cloud.requestGuestSeat(room.id, profile);
+                      if (res.ok) toast('Guest request sent to host!');
+                      else toast(res.error || 'Could not send request.');
+                    } else {
+                      await cloud.cancelGuestRequest(room.id);
+                      toast('Request cancelled');
                     }
                   }}
                   className="w-full py-2.5 rounded-2xl bg-amber-500 text-slate-900 font-extrabold text-sm"
@@ -1368,8 +1547,10 @@ export function LiveRoom({
                   {isInvited
                     ? 'Join Guest Room Now'
                     : hasRequestedGuest
-                    ? 'Waiting for host approval...'
-                    : 'Request to Join Guest Room'}
+                    ? 'Requested · Tap to Cancel'
+                    : requestsEnabled
+                    ? 'Request to Join Guest Room'
+                    : 'Guest requests are turned off'}
                 </button>
               )}
             </div>
@@ -1460,13 +1641,21 @@ export function LiveRoom({
                         type="button"
                         disabled={invited}
                         onClick={async () => {
-                          await cloud.inviteFriendToLive(
+                          const res = await cloud.inviteFriendToLive(
                             room.id,
                             p.uid,
                             profile?.name || me?.displayName || 'Friend',
                             room.title
                           );
-                          toast(`Invited ${p.name || 'friend'}!`);
+                          if (res.ok) {
+                            toast(
+                              res.messageSent
+                                ? `Invited ${p.name || 'friend'}!`
+                                : `Added ${p.name || 'friend'} to invite list (chat DM failed).`
+                            );
+                          } else {
+                            toast(res.error || 'Could not send invitation.');
+                          }
                         }}
                         className={`px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1 ${
                           invited

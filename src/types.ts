@@ -129,6 +129,7 @@ export interface LiveRoomDoc {
   guests: LiveGuest[];
   guestRequests: LiveGuest[];
   invitedUids: string[];
+  allowGuestRequests?: boolean;
   created: number;
   updated: number;
 }

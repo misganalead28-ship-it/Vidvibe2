@@ -97,6 +97,7 @@ export default function App() {
   const [messages, setMessages] = useState<MessageDoc[]>([]);
   const [liveRooms, setLiveRooms] = useState<LiveRoomDoc[]>([]);
   const [liveDenied, setLiveDenied] = useState(false);
+  const [dismissedInviteIds, setDismissedInviteIds] = useState<string[]>([]);
   const [me, setMe] = useState<cloud.User | null>(null);
   const [posts, setPosts] = useState<PostDoc[]>([]);
   const [people, setPeople] = useState<PersonProfile[]>([]);
@@ -190,9 +191,14 @@ export default function App() {
   const onHomeFeed = tab === 'home' && !inSubView;
   const onLiveStudio = tab === 'live' && !inSubView;
   const isLightHeader = !onHomeFeed || feedMode === 'shop';
-  const liveInviteCount = me
-    ? liveRooms.filter((r) => (r.invitedUids || []).includes(me.uid)).length
-    : 0;
+  const invitedRooms = me
+    ? liveRooms.filter((r) => (r.invitedUids || []).includes(me.uid))
+    : [];
+  const liveInviteCount = invitedRooms.length;
+  const pendingInviteBanner =
+    !isLive
+      ? invitedRooms.find((r) => !dismissedInviteIds.includes(r.id)) || null
+      : null;
 
   return (
     <div id="r" lang="en" className="flex justify-center bg-black" style={{ height: '100dvh', minHeight: 560 }}>
@@ -307,6 +313,42 @@ export default function App() {
           </div>
         )}
 
+        {pendingInviteBanner && (
+          <div className="absolute top-14 inset-x-3 z-30 flex items-center gap-2.5 p-2.5 rounded-2xl bg-[#1d1b22]/90 backdrop-blur-md border border-amber-400/70 text-white shadow-2xl">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#ff2d55] animate-pulse shrink-0" />
+            <div className="flex-1 min-w-0">
+              <p className="text-[10px] font-extrabold text-amber-400 uppercase">
+                Live Invitation
+              </p>
+              <p className="text-xs font-bold truncate">
+                {pendingInviteBanner.hostName} invited you to Guest Room
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setJoinLiveId(pendingInviteBanner.id);
+                setTab('live');
+                setChat(null);
+                setView(null);
+              }}
+              className="px-3 py-1 rounded-full bg-amber-500 text-slate-900 text-xs font-extrabold shrink-0"
+            >
+              Join
+            </button>
+            <button
+              type="button"
+              aria-label="Dismiss invitation"
+              onClick={() =>
+                setDismissedInviteIds((prev) => [...prev, pendingInviteBanner.id])
+              }
+              className="text-white/70 hover:text-white text-sm px-1 shrink-0"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
         <main className="flex-1 min-h-0">
           {me && chat ? (
             <Chat
@@ -315,6 +357,11 @@ export default function App() {
               people={people}
               messages={messages}
               onBack={() => setChat(null)}
+              onJoinLive={(roomId) => {
+                setJoinLiveId(roomId);
+                setChat(null);
+                setTab('live');
+              }}
             />
           ) : me && view ? (
             <UserPage
@@ -454,11 +501,16 @@ export default function App() {
                 </span>
               ) : (
                 <span
-                  className={`px-3 py-1 rounded-full ${
+                  className={`relative px-3 py-1 rounded-full ${
                     tab === key ? 'bg-emerald-800 text-white' : ''
                   }`}
                 >
                   <Icon size={22} />
+                  {key === 'inbox' && liveInviteCount > 0 && (
+                    <span className="absolute -top-1 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[9px] font-extrabold flex items-center justify-center">
+                      {liveInviteCount}
+                    </span>
+                  )}
                 </span>
               )}
               {key !== 'upload' && label}

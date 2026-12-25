@@ -304,7 +304,8 @@ export const watchLiveRooms = (
 
 export const createLiveRoom = async (
   title: string,
-  profile?: Partial<PersonProfile>
+  profile?: Partial<PersonProfile>,
+  allowGuestRequests = true
 ): Promise<string> => {
   const user = auth.currentUser;
   if (!user) throw new Error('Please sign in first.');
@@ -322,10 +323,27 @@ export const createLiveRoom = async (
     guests: [],
     guestRequests: [],
     invitedUids: [],
+    allowGuestRequests,
     created: now,
     updated: now,
   });
   return id;
+};
+
+export const setRoomAllowGuestRequests = async (
+  roomId: string,
+  allowGuestRequests: boolean
+): Promise<{ ok: boolean; error?: string }> => {
+  try {
+    await updateDoc(doc(db, 'liveRooms', roomId), {
+      allowGuestRequests,
+      updated: Date.now(),
+    });
+    return { ok: true };
+  } catch (e) {
+    const err = e as { code?: string; message?: string };
+    return { ok: false, error: err.code || err.message || 'Update failed' };
+  }
 };
 
 export const endLiveRoom = (roomId: string) =>
@@ -362,84 +380,128 @@ const toGuestObj = (user: User, profile?: Partial<PersonProfile>): LiveGuest => 
 export const requestGuestSeat = async (
   roomId: string,
   profile?: Partial<PersonProfile>
-) => {
+): Promise<{ ok: boolean; error?: string }> => {
   const user = auth.currentUser;
-  if (!user) return;
-  const ref = doc(db, 'liveRooms', roomId);
-  const snap = await getDoc(ref);
-  if (!snap.exists()) return;
-  const data = snap.data() as Omit<LiveRoomDoc, 'id'>;
-  if ((data.guests || []).some((g) => g.uid === user.uid)) return;
-  const nextReqs = (data.guestRequests || []).filter((g) => g.uid !== user.uid);
-  nextReqs.push(toGuestObj(user, profile));
-  await updateDoc(ref, { guestRequests: nextReqs, updated: Date.now() }).catch(reportError);
+  if (!user) return { ok: false, error: 'Please sign in first.' };
+  try {
+    const ref = doc(db, 'liveRooms', roomId);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return { ok: false, error: 'Room has ended.' };
+    const data = snap.data() as Omit<LiveRoomDoc, 'id'>;
+    if (data.allowGuestRequests === false) {
+      return { ok: false, error: 'Host turned off guest requests.' };
+    }
+    if ((data.guests || []).some((g) => g.uid === user.uid)) return { ok: true };
+    const nextReqs = (data.guestRequests || []).filter((g) => g.uid !== user.uid);
+    nextReqs.push(toGuestObj(user, profile));
+    await updateDoc(ref, { guestRequests: nextReqs, updated: Date.now() });
+    return { ok: true };
+  } catch (e) {
+    const err = e as { code?: string; message?: string };
+    return { ok: false, error: err.code || err.message || 'Could not send request.' };
+  }
 };
 
-export const cancelGuestRequest = async (roomId: string, targetUid?: string) => {
+export const cancelGuestRequest = async (
+  roomId: string,
+  targetUid?: string
+): Promise<{ ok: boolean; error?: string }> => {
   const user = auth.currentUser;
   const uid = targetUid || user?.uid;
-  if (!uid) return;
-  const ref = doc(db, 'liveRooms', roomId);
-  const snap = await getDoc(ref);
-  if (!snap.exists()) return;
-  const data = snap.data() as Omit<LiveRoomDoc, 'id'>;
-  const nextReqs = (data.guestRequests || []).filter((g) => g.uid !== uid);
-  await updateDoc(ref, { guestRequests: nextReqs, updated: Date.now() }).catch(reportError);
+  if (!uid) return { ok: false, error: 'Not signed in.' };
+  try {
+    const ref = doc(db, 'liveRooms', roomId);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return { ok: false, error: 'Room has ended.' };
+    const data = snap.data() as Omit<LiveRoomDoc, 'id'>;
+    const nextReqs = (data.guestRequests || []).filter((g) => g.uid !== uid);
+    await updateDoc(ref, { guestRequests: nextReqs, updated: Date.now() });
+    return { ok: true };
+  } catch (e) {
+    const err = e as { code?: string; message?: string };
+    return { ok: false, error: err.code || err.message || 'Could not update request.' };
+  }
 };
 
-export const acceptGuestSeat = async (roomId: string, guest: LiveGuest): Promise<boolean> => {
-  const ref = doc(db, 'liveRooms', roomId);
-  const snap = await getDoc(ref);
-  if (!snap.exists()) return false;
-  const data = snap.data() as Omit<LiveRoomDoc, 'id'>;
-  const current = data.guests || [];
-  if (current.some((g) => g.uid === guest.uid)) {
+export const acceptGuestSeat = async (
+  roomId: string,
+  guest: LiveGuest
+): Promise<{ ok: boolean; error?: string }> => {
+  try {
+    const ref = doc(db, 'liveRooms', roomId);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return { ok: false, error: 'Room has ended.' };
+    const data = snap.data() as Omit<LiveRoomDoc, 'id'>;
+    const current = data.guests || [];
+    if (current.some((g) => g.uid === guest.uid)) {
+      await updateDoc(ref, {
+        guestRequests: (data.guestRequests || []).filter((g) => g.uid !== guest.uid),
+        updated: Date.now(),
+      });
+      return { ok: true };
+    }
+    if (current.length >= MAX_GUESTS) {
+      return { ok: false, error: 'Guest Room is full (max 4 seats).' };
+    }
     await updateDoc(ref, {
+      guests: [...current, { ...guest, joinedAt: Date.now() }],
       guestRequests: (data.guestRequests || []).filter((g) => g.uid !== guest.uid),
       updated: Date.now(),
-    }).catch(reportError);
-    return true;
+    });
+    return { ok: true };
+  } catch (e) {
+    const err = e as { code?: string; message?: string };
+    return { ok: false, error: err.code || err.message || 'Could not accept guest.' };
   }
-  if (current.length >= MAX_GUESTS) return false;
-  await updateDoc(ref, {
-    guests: [...current, { ...guest, joinedAt: Date.now() }],
-    guestRequests: (data.guestRequests || []).filter((g) => g.uid !== guest.uid),
-    updated: Date.now(),
-  }).catch(reportError);
-  return true;
 };
 
 export const joinGuestSeatDirect = async (
   roomId: string,
   profile?: Partial<PersonProfile>
-): Promise<boolean> => {
+): Promise<{ ok: boolean; error?: string }> => {
   const user = auth.currentUser;
-  if (!user) return false;
-  const ref = doc(db, 'liveRooms', roomId);
-  const snap = await getDoc(ref);
-  if (!snap.exists()) return false;
-  const data = snap.data() as Omit<LiveRoomDoc, 'id'>;
-  const isInvited = (data.invitedUids || []).includes(user.uid);
-  const current = data.guests || [];
-  if (current.some((g) => g.uid === user.uid)) return true;
-  if (!isInvited) return false;
-  if (current.length >= MAX_GUESTS) return false;
-  await updateDoc(ref, {
-    guests: [...current, toGuestObj(user, profile)],
-    guestRequests: (data.guestRequests || []).filter((g) => g.uid !== user.uid),
-    viewers: arrayUnion(user.uid),
-    updated: Date.now(),
-  }).catch(reportError);
-  return true;
+  if (!user) return { ok: false, error: 'Please sign in first.' };
+  try {
+    const ref = doc(db, 'liveRooms', roomId);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return { ok: false, error: 'Room has ended.' };
+    const data = snap.data() as Omit<LiveRoomDoc, 'id'>;
+    const isInvited = (data.invitedUids || []).includes(user.uid);
+    const current = data.guests || [];
+    if (current.some((g) => g.uid === user.uid)) return { ok: true };
+    if (!isInvited) return { ok: false, error: 'You are not invited yet.' };
+    if (current.length >= MAX_GUESTS) {
+      return { ok: false, error: 'Guest Room is full (max 4 seats).' };
+    }
+    await updateDoc(ref, {
+      guests: [...current, toGuestObj(user, profile)],
+      guestRequests: (data.guestRequests || []).filter((g) => g.uid !== user.uid),
+      viewers: arrayUnion(user.uid),
+      updated: Date.now(),
+    });
+    return { ok: true };
+  } catch (e) {
+    const err = e as { code?: string; message?: string };
+    return { ok: false, error: err.code || err.message || 'Could not join Guest Room.' };
+  }
 };
 
-export const removeGuestSeat = async (roomId: string, targetUid: string) => {
-  const ref = doc(db, 'liveRooms', roomId);
-  const snap = await getDoc(ref);
-  if (!snap.exists()) return;
-  const data = snap.data() as Omit<LiveRoomDoc, 'id'>;
-  const nextGuests = (data.guests || []).filter((g) => g.uid !== targetUid);
-  await updateDoc(ref, { guests: nextGuests, updated: Date.now() }).catch(() => {});
+export const removeGuestSeat = async (
+  roomId: string,
+  targetUid: string
+): Promise<{ ok: boolean; error?: string }> => {
+  try {
+    const ref = doc(db, 'liveRooms', roomId);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return { ok: false, error: 'Room has ended.' };
+    const data = snap.data() as Omit<LiveRoomDoc, 'id'>;
+    const nextGuests = (data.guests || []).filter((g) => g.uid !== targetUid);
+    await updateDoc(ref, { guests: nextGuests, updated: Date.now() });
+    return { ok: true };
+  } catch (e) {
+    const err = e as { code?: string; message?: string };
+    return { ok: false, error: err.code || err.message || 'Could not remove guest.' };
+  }
 };
 
 export const inviteFriendToLive = async (
@@ -447,18 +509,37 @@ export const inviteFriendToLive = async (
   friendUid: string,
   hostName: string,
   title: string
-) => {
+): Promise<{ ok: boolean; error?: string; messageSent?: boolean }> => {
   const user = auth.currentUser;
-  if (!user) return;
-  await updateDoc(doc(db, 'liveRooms', roomId), {
-    invitedUids: arrayUnion(friendUid),
-    updated: Date.now(),
-  }).catch(reportError);
+  if (!user) return { ok: false, error: 'Please sign in first.' };
+  try {
+    await updateDoc(doc(db, 'liveRooms', roomId), {
+      invitedUids: arrayUnion(friendUid),
+      updated: Date.now(),
+    });
+  } catch (e) {
+    const err = e as { code?: string; message?: string };
+    return {
+      ok: false,
+      error:
+        err.code === 'permission-denied'
+          ? 'Firestore rules blocked the invite on liveRooms.'
+          : err.message || 'Failed to invite friend.',
+    };
+  }
   const inviteUrl = `${window.location.origin}/?live=${roomId}`;
-  await sendMessage(
-    friendUid,
-    `🔴 ${hostName} invited you to join Live Guest Room "${title}": ${inviteUrl}`
-  );
+  let messageSent = true;
+  try {
+    await addDoc(collection(db, 'messages'), {
+      members: [user.uid, friendUid],
+      from: user.uid,
+      text: `🔴 ${hostName} invited you to join Live Guest Room "${title}": ${inviteUrl}`,
+      at: Date.now(),
+    });
+  } catch {
+    messageSent = false;
+  }
+  return { ok: true, messageSent };
 };
 
 export const watchLiveMessages = (

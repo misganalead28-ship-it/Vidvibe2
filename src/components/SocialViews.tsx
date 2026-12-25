@@ -255,9 +255,15 @@ interface ChatProps {
   people: PersonProfile[];
   messages: MessageDoc[];
   onBack: () => void;
+  onJoinLive?: (roomId: string) => void;
 }
 
-export function Chat({ uid, me, people, messages, onBack }: ChatProps) {
+const extractLiveRoomId = (text: string): string | null => {
+  const m = text.match(/[?&]live=([A-Za-z0-9_-]+)/);
+  return m ? m[1] : null;
+};
+
+export function Chat({ uid, me, people, messages, onBack, onJoinLive }: ChatProps) {
   const [text, setText] = useState('');
   const list = messages.filter((m) => m.members.includes(uid));
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -281,17 +287,29 @@ export function Chat({ uid, me, people, messages, onBack }: ChatProps) {
         <b>{people.find((p) => p.uid === uid)?.name || 'User'}</b>
       </div>
       <div className="flex-1 overflow-y-auto p-3 space-y-2">
-        {list.map((m) => (
-          <div key={m.id} className={`flex ${m.from === me.uid ? 'justify-end' : ''}`}>
-            <p
-              className={`px-3 py-2 rounded-2xl text-sm break-words max-w-xs ${
-                m.from === me.uid ? 'bg-amber-500 text-slate-900' : 'bg-slate-800'
-              }`}
-            >
-              {m.text}
-            </p>
-          </div>
-        ))}
+        {list.map((m) => {
+          const liveId = extractLiveRoomId(m.text);
+          return (
+            <div key={m.id} className={`flex ${m.from === me.uid ? 'justify-end' : ''}`}>
+              <div
+                className={`px-3 py-2 rounded-2xl text-sm break-words max-w-xs space-y-2 ${
+                  m.from === me.uid ? 'bg-amber-500 text-slate-900' : 'bg-slate-800'
+                }`}
+              >
+                <p>{liveId ? m.text.replace(/https?:\/\/\S+/, '').trim() : m.text}</p>
+                {liveId && onJoinLive && (
+                  <button
+                    type="button"
+                    onClick={() => onJoinLive(liveId)}
+                    className="w-full py-1.5 px-3 rounded-full bg-red-600 text-white text-xs font-extrabold"
+                  >
+                    ● Join Live Guest Room
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
         <div ref={endRef} />
       </div>
       <div className="flex gap-2 p-3">
