@@ -12,7 +12,7 @@ export function SplashScreen({ onDone }: { onDone?: () => void }) {
     const reduced =
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const endTimer = window.setTimeout(() => setFading(true), reduced ? 2500 : 5400);
+    const endTimer = window.setTimeout(() => setFading(true), reduced ? 2000 : 3400);
     return () => window.clearTimeout(endTimer);
   }, []);
 
