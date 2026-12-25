@@ -24,7 +24,16 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import type { MessageDoc, PersonProfile, PostDoc, PublishPayload } from './types';
+import type {
+  LiveGuest,
+  LiveMessageDoc,
+  LiveRoomDoc,
+  LiveSignalDoc,
+  MessageDoc,
+  PersonProfile,
+  PostDoc,
+  PublishPayload,
+} from './types';
 
 const firebaseConfig = {
   apiKey: 'AIzaSyAvoofHzzLMGjBbuHEG3HW5MLBXumJXzgk',
@@ -266,5 +275,263 @@ export const sendMessage = (targetUid: string, text: string) => {
     at: Date.now(),
   }).catch(reportError);
 };
+
+export const MAX_GUESTS = 3;
+
+export const watchLiveRooms = (
+  cb: (rooms: LiveRoomDoc[]) => void,
+  onPermissionDenied?: (denied: boolean) => void
+) =>
+  onSnapshot(
+    query(collection(db, 'liveRooms'), where('active', '==', true)),
+    (snap) => {
+      onPermissionDenied?.(false);
+      cb(
+        snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<LiveRoomDoc, 'id'>) }))
+          .sort((a, b) => (b.created || 0) - (a.created || 0))
+      );
+    },
+    (err) => {
+      if ((err as { code?: string })?.code === 'permission-denied') {
+        onPermissionDenied?.(true);
+        cb([]);
+        return;
+      }
+      reportError(err);
+    }
+  );
+
+export const createLiveRoom = async (
+  title: string,
+  profile?: Partial<PersonProfile>
+): Promise<string> => {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Please sign in first.');
+  const id = `${user.uid}_${Date.now()}`;
+  const now = Date.now();
+  const hostName = profile?.name || user.displayName || 'Host';
+  const hostPhoto = profile?.photo || user.photoURL || '';
+  await setDoc(doc(db, 'liveRooms', id), {
+    hostUid: user.uid,
+    hostName,
+    hostPhoto,
+    title: title.trim() || `${hostName}'s Live`,
+    active: true,
+    viewers: [user.uid],
+    guests: [],
+    guestRequests: [],
+    invitedUids: [],
+    created: now,
+    updated: now,
+  });
+  return id;
+};
+
+export const endLiveRoom = (roomId: string) =>
+  updateDoc(doc(db, 'liveRooms', roomId), {
+    active: false,
+    updated: Date.now(),
+  }).catch(reportError);
+
+export const joinLiveRoomViewer = (roomId: string) => {
+  const user = auth.currentUser;
+  if (!user) return Promise.resolve();
+  return updateDoc(doc(db, 'liveRooms', roomId), {
+    viewers: arrayUnion(user.uid),
+    updated: Date.now(),
+  }).catch(reportError);
+};
+
+export const leaveLiveRoomViewer = (roomId: string) => {
+  const user = auth.currentUser;
+  if (!user) return Promise.resolve();
+  return updateDoc(doc(db, 'liveRooms', roomId), {
+    viewers: arrayRemove(user.uid),
+    updated: Date.now(),
+  }).catch(() => {});
+};
+
+const toGuestObj = (user: User, profile?: Partial<PersonProfile>): LiveGuest => ({
+  uid: user.uid,
+  name: profile?.name || user.displayName || 'Guest',
+  photo: profile?.photo || user.photoURL || '',
+  joinedAt: Date.now(),
+});
+
+export const requestGuestSeat = async (
+  roomId: string,
+  profile?: Partial<PersonProfile>
+) => {
+  const user = auth.currentUser;
+  if (!user) return;
+  const ref = doc(db, 'liveRooms', roomId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return;
+  const data = snap.data() as Omit<LiveRoomDoc, 'id'>;
+  if ((data.guests || []).some((g) => g.uid === user.uid)) return;
+  const nextReqs = (data.guestRequests || []).filter((g) => g.uid !== user.uid);
+  nextReqs.push(toGuestObj(user, profile));
+  await updateDoc(ref, { guestRequests: nextReqs, updated: Date.now() }).catch(reportError);
+};
+
+export const cancelGuestRequest = async (roomId: string, targetUid?: string) => {
+  const user = auth.currentUser;
+  const uid = targetUid || user?.uid;
+  if (!uid) return;
+  const ref = doc(db, 'liveRooms', roomId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return;
+  const data = snap.data() as Omit<LiveRoomDoc, 'id'>;
+  const nextReqs = (data.guestRequests || []).filter((g) => g.uid !== uid);
+  await updateDoc(ref, { guestRequests: nextReqs, updated: Date.now() }).catch(reportError);
+};
+
+export const acceptGuestSeat = async (roomId: string, guest: LiveGuest): Promise<boolean> => {
+  const ref = doc(db, 'liveRooms', roomId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return false;
+  const data = snap.data() as Omit<LiveRoomDoc, 'id'>;
+  const current = data.guests || [];
+  if (current.some((g) => g.uid === guest.uid)) {
+    await updateDoc(ref, {
+      guestRequests: (data.guestRequests || []).filter((g) => g.uid !== guest.uid),
+      updated: Date.now(),
+    }).catch(reportError);
+    return true;
+  }
+  if (current.length >= MAX_GUESTS) return false;
+  await updateDoc(ref, {
+    guests: [...current, { ...guest, joinedAt: Date.now() }],
+    guestRequests: (data.guestRequests || []).filter((g) => g.uid !== guest.uid),
+    updated: Date.now(),
+  }).catch(reportError);
+  return true;
+};
+
+export const joinGuestSeatDirect = async (
+  roomId: string,
+  profile?: Partial<PersonProfile>
+): Promise<boolean> => {
+  const user = auth.currentUser;
+  if (!user) return false;
+  const ref = doc(db, 'liveRooms', roomId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return false;
+  const data = snap.data() as Omit<LiveRoomDoc, 'id'>;
+  const isInvited = (data.invitedUids || []).includes(user.uid);
+  const current = data.guests || [];
+  if (current.some((g) => g.uid === user.uid)) return true;
+  if (!isInvited) return false;
+  if (current.length >= MAX_GUESTS) return false;
+  await updateDoc(ref, {
+    guests: [...current, toGuestObj(user, profile)],
+    guestRequests: (data.guestRequests || []).filter((g) => g.uid !== user.uid),
+    viewers: arrayUnion(user.uid),
+    updated: Date.now(),
+  }).catch(reportError);
+  return true;
+};
+
+export const removeGuestSeat = async (roomId: string, targetUid: string) => {
+  const ref = doc(db, 'liveRooms', roomId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return;
+  const data = snap.data() as Omit<LiveRoomDoc, 'id'>;
+  const nextGuests = (data.guests || []).filter((g) => g.uid !== targetUid);
+  await updateDoc(ref, { guests: nextGuests, updated: Date.now() }).catch(() => {});
+};
+
+export const inviteFriendToLive = async (
+  roomId: string,
+  friendUid: string,
+  hostName: string,
+  title: string
+) => {
+  const user = auth.currentUser;
+  if (!user) return;
+  await updateDoc(doc(db, 'liveRooms', roomId), {
+    invitedUids: arrayUnion(friendUid),
+    updated: Date.now(),
+  }).catch(reportError);
+  const inviteUrl = `${window.location.origin}/?live=${roomId}`;
+  await sendMessage(
+    friendUid,
+    `🔴 ${hostName} invited you to join Live Guest Room "${title}": ${inviteUrl}`
+  );
+};
+
+export const watchLiveMessages = (
+  roomId: string,
+  cb: (messages: LiveMessageDoc[]) => void
+) =>
+  onSnapshot(
+    collection(db, 'liveRooms', roomId, 'messages'),
+    (snap) =>
+      cb(
+        snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<LiveMessageDoc, 'id'>) }))
+          .sort((a, b) => a.at - b.at)
+      ),
+    (err) => {
+      if ((err as { code?: string })?.code === 'permission-denied') return;
+      reportError(err);
+    }
+  );
+
+export const sendLiveMessage = (
+  roomId: string,
+  profile: Partial<PersonProfile> | undefined,
+  text: string
+) => {
+  const user = auth.currentUser;
+  if (!user || !text.trim()) return Promise.resolve();
+  return addDoc(collection(db, 'liveRooms', roomId, 'messages'), {
+    uid: user.uid,
+    name: profile?.name || user.displayName || 'User',
+    photo: profile?.photo || user.photoURL || '',
+    text: text.trim(),
+    at: Date.now(),
+  }).catch(reportError);
+};
+
+export const sendLiveSignal = (
+  roomId: string,
+  to: string,
+  type: 'offer' | 'answer' | 'ice',
+  payload: unknown
+) => {
+  const user = auth.currentUser;
+  if (!user) return Promise.resolve();
+  return addDoc(collection(db, 'liveRooms', roomId, 'signals'), {
+    from: user.uid,
+    to,
+    type,
+    payload: JSON.stringify(payload),
+    at: Date.now(),
+  }).catch(() => {});
+};
+
+export const watchLiveSignals = (
+  roomId: string,
+  myUid: string,
+  onSignal: (sig: LiveSignalDoc) => void
+) =>
+  onSnapshot(
+    query(collection(db, 'liveRooms', roomId, 'signals'), where('to', '==', myUid)),
+    (snap) => {
+      snap.docChanges().forEach((change) => {
+        if (change.type === 'added') {
+          const data = {
+            id: change.doc.id,
+            ...(change.doc.data() as Omit<LiveSignalDoc, 'id'>),
+          };
+          onSignal(data);
+          deleteDoc(change.doc.ref).catch(() => {});
+        }
+      });
+    },
+    () => {}
+  );
 
 export type { User };

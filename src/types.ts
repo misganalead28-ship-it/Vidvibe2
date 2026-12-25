@@ -109,3 +109,44 @@ export interface PublishPayload {
   phone: string;
   profile?: Partial<PersonProfile>;
 }
+
+export interface LiveGuest {
+  uid: string;
+  name: string;
+  photo: string;
+  joinedAt: number;
+  muted?: boolean;
+}
+
+export interface LiveRoomDoc {
+  id: string;
+  hostUid: string;
+  hostName: string;
+  hostPhoto: string;
+  title: string;
+  active: boolean;
+  viewers: string[];
+  guests: LiveGuest[];
+  guestRequests: LiveGuest[];
+  invitedUids: string[];
+  created: number;
+  updated: number;
+}
+
+export interface LiveMessageDoc {
+  id: string;
+  uid: string;
+  name: string;
+  photo: string;
+  text: string;
+  at: number;
+}
+
+export interface LiveSignalDoc {
+  id: string;
+  from: string;
+  to: string;
+  type: 'offer' | 'answer' | 'ice';
+  payload: string;
+  at: number;
+}

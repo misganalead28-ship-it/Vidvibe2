@@ -1,0 +1,1169 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Check,
+  Copy,
+  Crown,
+  Mic,
+  MicOff,
+  PhoneOff,
+  Radio,
+  RefreshCw,
+  Send,
+  Share2,
+  UserPlus,
+  Users,
+  Video,
+  VideoOff,
+  X,
+} from 'lucide-react';
+import * as cloud from '../cloud';
+import type {
+  LiveGuest,
+  LiveMessageDoc,
+  LiveRoomDoc,
+  LiveSignalDoc,
+  PersonProfile,
+} from '../types';
+
+const RTC_CONFIG: RTCConfiguration = {
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+  ],
+};
+
+function VideoTile({
+  stream,
+  name,
+  photo,
+  muted,
+  isHost,
+  isSelf,
+  camOff,
+  compact,
+}: {
+  stream: MediaStream | null;
+  name: string;
+  photo?: string;
+  muted?: boolean;
+  isHost?: boolean;
+  isSelf?: boolean;
+  camOff?: boolean;
+  compact?: boolean;
+}) {
+  const ref = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (el.srcObject !== stream) el.srcObject = stream;
+    if (stream) el.play().catch(() => {});
+  }, [stream]);
+
+  return (
+    <div className="relative w-full h-full bg-[#121216] overflow-hidden rounded-2xl border border-white/10 flex items-center justify-center">
+      {stream && !camOff ? (
+        <video
+          ref={ref}
+          autoPlay
+          playsInline
+          muted={muted}
+          className={`w-full h-full object-cover ${isSelf ? 'scale-x-[-1]' : ''}`}
+        />
+      ) : (
+        <div className="flex flex-col items-center gap-2 text-white/80">
+          {photo ? (
+            <img
+              src={photo}
+              alt={name}
+              referrerPolicy="no-referrer"
+              className={`${compact ? 'w-12 h-12' : 'w-20 h-20'} rounded-full object-cover border-2 border-amber-500/70`}
+            />
+          ) : (
+            <div
+              className={`${compact ? 'w-12 h-12 text-lg' : 'w-20 h-20 text-3xl'} rounded-full bg-emerald-800 text-white font-bold flex items-center justify-center border-2 border-amber-500/70`}
+            >
+              {name.charAt(0).toUpperCase()}
+            </div>
+          )}
+          <span className="text-xs text-white/60">
+            {camOff ? 'Camera off' : isSelf ? 'Connecting...' : 'Waiting for video'}
+          </span>
+        </div>
+      )}
+
+      <div className="absolute left-2 bottom-2 flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/55 backdrop-blur-sm text-white text-[11px] font-semibold max-w-[85%]">
+        {isHost && <Crown size={11} className="text-amber-400 shrink-0" />}
+        <span className="truncate">{isSelf ? `${name} (You)` : name}</span>
+        {muted && !isSelf && <MicOff size={11} className="text-red-400 shrink-0" />}
+      </div>
+    </div>
+  );
+}
+
+interface LiveRoomProps {
+  me: cloud.User | null;
+  profile: Partial<PersonProfile>;
+  people: PersonProfile[];
+  follows: string[];
+  rooms: LiveRoomDoc[];
+  rulesBlocked?: boolean;
+  initialRoomId: string | null;
+  onClearInitialRoom: () => void;
+  onState: (active: boolean) => void;
+  toast: (msg: string) => void;
+}
+
+const LIVE_RULES_SNIPPET = `match /liveRooms/{roomId} {
+  allow read, write: if request.auth != null;
+  match /{subcollection}/{docId} {
+    allow read, write: if request.auth != null;
+  }
+}`;
+
+export function LiveRoom({
+  me,
+  profile,
+  people,
+  follows,
+  rooms,
+  rulesBlocked = false,
+  initialRoomId,
+  onClearInitialRoom,
+  onState,
+  toast,
+}: LiveRoomProps) {
+  const [title, setTitle] = useState('');
+  const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [facing, setFacing] = useState<'user' | 'environment'>('user');
+  const [micOn, setMicOn] = useState(true);
+  const [camOn, setCamOn] = useState(true);
+  const [localStream, setLocalStream] = useState<MediaStream | null>(null);
+  const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({});
+  const [messages, setMessages] = useState<LiveMessageDoc[]>([]);
+  const [chatText, setChatText] = useState('');
+  const [sheet, setSheet] = useState<'none' | 'guests' | 'invite'>('none');
+  const [inviteQuery, setInviteQuery] = useState('');
+  const [error, setError] = useState('');
+  const [joiningGuest, setJoiningGuest] = useState(false);
+
+  const localStreamRef = useRef<MediaStream | null>(null);
+  const peersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
+  const seenSignalsRef = useRef<Set<string>>(new Set());
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const prevOnStageRef = useRef(false);
+
+  const room = useMemo(
+    () => rooms.find((r) => r.id === activeRoomId) || null,
+    [rooms, activeRoomId]
+  );
+
+  const myUid = me?.uid || '';
+  const isHost = !!room && room.hostUid === myUid;
+  const isGuest = !!room && (room.guests || []).some((g) => g.uid === myUid);
+  const onStage = isHost || isGuest;
+  const isInvited = !!room && (room.invitedUids || []).includes(myUid);
+  const hasRequestedGuest =
+    !!room && (room.guestRequests || []).some((g) => g.uid === myUid);
+
+  const invitedRooms = useMemo(
+    () => (myUid ? rooms.filter((r) => (r.invitedUids || []).includes(myUid)) : []),
+    [rooms, myUid]
+  );
+
+  useEffect(() => {
+    onState(Boolean(activeRoomId && room));
+    return () => onState(false);
+  }, [activeRoomId, room, onState]);
+
+  const stopLocalMedia = useCallback(() => {
+    localStreamRef.current?.getTracks().forEach((t) => t.stop());
+    localStreamRef.current = null;
+    setLocalStream(null);
+  }, []);
+
+  const closeAllPeers = useCallback(() => {
+    peersRef.current.forEach((pc) => {
+      try {
+        pc.close();
+      } catch {
+        // ignore
+      }
+    });
+    peersRef.current.clear();
+    pendingIceRef.current.clear();
+    seenSignalsRef.current.clear();
+    setRemoteStreams({});
+  }, []);
+
+  const startLocalMedia = useCallback(
+    async (mode: 'user' | 'environment' = 'user'): Promise<MediaStream | null> => {
+      if (localStreamRef.current) return localStreamRef.current;
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: mode },
+          audio: true,
+        });
+        localStreamRef.current = stream;
+        setLocalStream(stream);
+        setMicOn(true);
+        setCamOn(true);
+        setError('');
+        return stream;
+      } catch {
+        setError('Couldn’t access camera or mic. Allow permissions and try again.');
+        return null;
+      }
+    },
+    []
+  );
+
+  // If opened from an invite link (?live=ROOM_ID), auto-join that room
+  useEffect(() => {
+    if (!initialRoomId || !me) return;
+    const target = rooms.find((r) => r.id === initialRoomId);
+    if (target) {
+      setActiveRoomId(target.id);
+      cloud.joinLiveRoomViewer(target.id);
+      onClearInitialRoom();
+    }
+  }, [initialRoomId, me, rooms, onClearInitialRoom]);
+
+  // Acquire or release local media when stage status changes
+  useEffect(() => {
+    if (!activeRoomId || !room) {
+      prevOnStageRef.current = false;
+      return;
+    }
+    if (onStage && !prevOnStageRef.current) {
+      prevOnStageRef.current = true;
+      startLocalMedia(facing);
+    } else if (!onStage && prevOnStageRef.current) {
+      prevOnStageRef.current = false;
+      stopLocalMedia();
+      toast('You left the guest room stage');
+    }
+  }, [activeRoomId, room, onStage, facing, startLocalMedia, stopLocalMedia, toast]);
+
+  // Handle host ending the room while viewer/guest is inside
+  useEffect(() => {
+    if (activeRoomId && rooms.length >= 0 && !room) {
+      // Wait briefly before clearing only if room disappeared after we joined
+      const timer = window.setTimeout(() => {
+        if (!rooms.some((r) => r.id === activeRoomId)) {
+          closeAllPeers();
+          stopLocalMedia();
+          setActiveRoomId(null);
+          setSheet('none');
+          toast('Live session ended');
+        }
+      }, 1500);
+      return () => window.clearTimeout(timer);
+    }
+  }, [activeRoomId, room, rooms, closeAllPeers, stopLocalMedia, toast]);
+
+  // Subscribe to live room chat
+  useEffect(() => {
+    setMessages([]);
+    if (!activeRoomId) return;
+    return cloud.watchLiveMessages(activeRoomId, setMessages);
+  }, [activeRoomId]);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages.length]);
+
+  // Cleanup everything on unmount
+  useEffect(() => {
+    return () => {
+      closeAllPeers();
+      stopLocalMedia();
+    };
+  }, [closeAllPeers, stopLocalMedia]);
+
+  const getOrCreatePeer = useCallback(
+    (roomId: string, remoteUid: string): RTCPeerConnection => {
+      const existing = peersRef.current.get(remoteUid);
+      if (existing) return existing;
+
+      const pc = new RTCPeerConnection(RTC_CONFIG);
+
+      if (localStreamRef.current) {
+        localStreamRef.current.getTracks().forEach((track) => {
+          pc.addTrack(track, localStreamRef.current!);
+        });
+      }
+
+      pc.ontrack = (ev) => {
+        const stream = ev.streams[0];
+        if (!stream) return;
+        setRemoteStreams((prev) =>
+          prev[remoteUid]?.id === stream.id ? prev : { ...prev, [remoteUid]: stream }
+        );
+      };
+
+      pc.onicecandidate = (ev) => {
+        if (ev.candidate) {
+          cloud.sendLiveSignal(roomId, remoteUid, 'ice', ev.candidate.toJSON());
+        }
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+          peersRef.current.delete(remoteUid);
+          setRemoteStreams((prev) => {
+            if (!(remoteUid in prev)) return prev;
+            const copy = { ...prev };
+            delete copy[remoteUid];
+            return copy;
+          });
+        }
+      };
+
+      peersRef.current.set(remoteUid, pc);
+      return pc;
+    },
+    []
+  );
+
+  // Sync tracks into existing peer connections when local stream becomes available
+  useEffect(() => {
+    if (!localStream) return;
+    peersRef.current.forEach((pc) => {
+      const senders = pc.getSenders();
+      localStream.getTracks().forEach((track) => {
+        const existing = senders.find((s) => s.track?.kind === track.kind);
+        if (existing) existing.replaceTrack(track).catch(() => {});
+        else pc.addTrack(track, localStream);
+      });
+    });
+  }, [localStream]);
+
+  // Listen to WebRTC signaling messages for me in this room
+  useEffect(() => {
+    if (!activeRoomId || !myUid) return;
+    return cloud.watchLiveSignals(activeRoomId, myUid, async (sig: LiveSignalDoc) => {
+      if (seenSignalsRef.current.has(sig.id)) return;
+      seenSignalsRef.current.add(sig.id);
+      try {
+        const data = JSON.parse(sig.payload);
+        const pc = getOrCreatePeer(activeRoomId, sig.from);
+
+        if (sig.type === 'offer') {
+          await pc.setRemoteDescription(new RTCSessionDescription(data));
+          const queued = pendingIceRef.current.get(sig.from) || [];
+          pendingIceRef.current.delete(sig.from);
+          for (const c of queued) {
+            await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+          }
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          await cloud.sendLiveSignal(activeRoomId, sig.from, 'answer', answer);
+        } else if (sig.type === 'answer') {
+          if (pc.signalingState === 'have-local-offer') {
+            await pc.setRemoteDescription(new RTCSessionDescription(data));
+            const queued = pendingIceRef.current.get(sig.from) || [];
+            pendingIceRef.current.delete(sig.from);
+            for (const c of queued) {
+              await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
+            }
+          }
+        } else if (sig.type === 'ice') {
+          if (pc.remoteDescription) {
+            await pc.addIceCandidate(new RTCIceCandidate(data)).catch(() => {});
+          } else {
+            const list = pendingIceRef.current.get(sig.from) || [];
+            list.push(data);
+            pendingIceRef.current.set(sig.from, list);
+          }
+        }
+      } catch {
+        // ignore stale signaling errors
+      }
+    });
+  }, [activeRoomId, myUid, getOrCreatePeer]);
+
+  // Initiate WebRTC offers cleanly (stage peers use UID ordering; stage offers to viewers)
+  useEffect(() => {
+    if (!activeRoomId || !room || !myUid) return;
+    const stageUids = [room.hostUid, ...(room.guests || []).map((g) => g.uid)];
+    const viewerOnlyUids = (room.viewers || []).filter(
+      (uid) => uid !== myUid && !stageUids.includes(uid)
+    );
+    const activeTargetSet = new Set([...stageUids, ...viewerOnlyUids]);
+    activeTargetSet.delete(myUid);
+
+    // Close peers that left
+    peersRef.current.forEach((pc, uid) => {
+      if (!activeTargetSet.has(uid)) {
+        try {
+          pc.close();
+        } catch {
+          // ignore
+        }
+        peersRef.current.delete(uid);
+        setRemoteStreams((prev) => {
+          if (!(uid in prev)) return prev;
+          const copy = { ...prev };
+          delete copy[uid];
+          return copy;
+        });
+      }
+    });
+
+    if (!onStage) return;
+
+    const createOfferTo = async (remoteUid: string) => {
+      if (peersRef.current.has(remoteUid)) return;
+      const pc = getOrCreatePeer(activeRoomId, remoteUid);
+      try {
+        const offer = await pc.createOffer({
+          offerToReceiveAudio: true,
+          offerToReceiveVideo: true,
+        });
+        await pc.setLocalDescription(offer);
+        await cloud.sendLiveSignal(activeRoomId, remoteUid, 'offer', offer);
+      } catch {
+        peersRef.current.delete(remoteUid);
+      }
+    };
+
+    stageUids.forEach((uid) => {
+      if (uid !== myUid && myUid < uid) createOfferTo(uid);
+    });
+    viewerOnlyUids.forEach((uid) => {
+      createOfferTo(uid);
+    });
+  }, [activeRoomId, room, myUid, onStage, getOrCreatePeer]);
+
+  const handleGoLive = async () => {
+    if (!me) {
+      cloud.login();
+      return;
+    }
+    if (rulesBlocked) {
+      setError('Add the liveRooms rule below in Firebase Console first, then tap Go Live.');
+      return;
+    }
+    if (creating) return;
+    setCreating(true);
+    setError('');
+    const stream = await startLocalMedia(facing);
+    if (!stream) {
+      setCreating(false);
+      return;
+    }
+    try {
+      const id = await cloud.createLiveRoom(title, profile);
+      prevOnStageRef.current = true;
+      setActiveRoomId(id);
+      setTitle('');
+      toast('You are live!');
+    } catch (e) {
+      stopLocalMedia();
+      const err = e as { code?: string; message?: string };
+      setError(
+        err.code === 'permission-denied'
+          ? 'Firestore denied access to liveRooms. Add the rules shown below in Firebase Console.'
+          : err.message || 'Could not start live room.'
+      );
+    }
+    setCreating(false);
+  };
+
+  const handleJoinRoom = async (targetRoom: LiveRoomDoc, asGuest = false) => {
+    if (!me) {
+      cloud.login();
+      return;
+    }
+    closeAllPeers();
+    setActiveRoomId(targetRoom.id);
+    setSheet('none');
+    await cloud.joinLiveRoomViewer(targetRoom.id);
+    if (asGuest && (targetRoom.invitedUids || []).includes(me.uid)) {
+      setJoiningGuest(true);
+      const ok = await cloud.joinGuestSeatDirect(targetRoom.id, profile);
+      setJoiningGuest(false);
+      if (ok) toast('Joined Guest Room!');
+      else toast('Guest room is full (max 4 live seats).');
+    }
+  };
+
+  const handleLeave = async () => {
+    const id = activeRoomId;
+    if (id && room) {
+      if (isHost) await cloud.endLiveRoom(id);
+      else {
+        if (isGuest) await cloud.removeGuestSeat(id, myUid);
+        if (hasRequestedGuest) await cloud.cancelGuestRequest(id, myUid);
+        await cloud.leaveLiveRoomViewer(id);
+      }
+    }
+    closeAllPeers();
+    stopLocalMedia();
+    setActiveRoomId(null);
+    setSheet('none');
+    setError('');
+  };
+
+  const toggleMic = () => {
+    const next = !micOn;
+    localStreamRef.current?.getAudioTracks().forEach((t) => {
+      t.enabled = next;
+    });
+    setMicOn(next);
+  };
+
+  const toggleCam = () => {
+    const next = !camOn;
+    localStreamRef.current?.getVideoTracks().forEach((t) => {
+      t.enabled = next;
+    });
+    setCamOn(next);
+  };
+
+  const flipCam = async () => {
+    if (!localStreamRef.current) return;
+    const nextFacing = facing === 'user' ? 'environment' : 'user';
+    try {
+      const nextStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: nextFacing },
+        audio: false,
+      });
+      const newVideoTrack = nextStream.getVideoTracks()[0];
+      if (!newVideoTrack) return;
+      const oldTrack = localStreamRef.current.getVideoTracks()[0];
+      if (oldTrack) {
+        localStreamRef.current.removeTrack(oldTrack);
+        oldTrack.stop();
+      }
+      localStreamRef.current.addTrack(newVideoTrack);
+      newVideoTrack.enabled = camOn;
+      peersRef.current.forEach((pc) => {
+        const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
+        if (sender) sender.replaceTrack(newVideoTrack).catch(() => {});
+      });
+      setFacing(nextFacing);
+    } catch {
+      toast('Could not switch camera');
+    }
+  };
+
+  const sendChat = () => {
+    if (!activeRoomId || !chatText.trim()) return;
+    cloud.sendLiveMessage(activeRoomId, profile, chatText.trim());
+    setChatText('');
+  };
+
+  const shareInviteLink = async (roomId: string, roomTitle: string) => {
+    const url = `${window.location.origin}/?live=${roomId}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: 'VidVibe Live',
+          text: `Join my Live Guest Room "${roomTitle}" on VidVibe!`,
+          url,
+        });
+      } else {
+        await navigator.clipboard.writeText(url);
+        toast('Invite link copied');
+      }
+    } catch (e) {
+      if ((e as { name?: string })?.name !== 'AbortError') toast('Couldn’t share link');
+    }
+  };
+
+  // LOBBY VIEW (no active room joined)
+  if (!room) {
+    return (
+      <div className="h-full overflow-y-auto p-4 space-y-5 text-[#1d1b22]">
+        <div className="rounded-3xl bg-gradient-to-br from-[#1d1b22] via-[#2b2632] to-[#1a1620] text-white p-5 shadow-xl space-y-3 border border-amber-500/30">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-600 text-white text-[11px] font-extrabold">
+              <Radio size={12} /> LIVE STUDIO
+            </span>
+            <span className="text-xs text-white/70">Up to 4 seats in Guest Room</span>
+          </div>
+          <h2 className="text-xl font-extrabold">Go Live with Friends</h2>
+          <input
+            value={title}
+            maxLength={60}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Live title (optional)"
+            className="w-full rounded-2xl px-4 py-2.5 text-sm bg-white text-[#1d1b22]"
+          />
+          {error && (
+            <p role="alert" className="text-xs text-amber-300 font-semibold">
+              {error}
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={handleGoLive}
+            disabled={creating}
+            className="w-full py-3 rounded-2xl bg-amber-500 text-slate-900 font-extrabold shadow-lg disabled:opacity-60"
+          >
+            {!me ? 'Sign in to Go Live' : creating ? 'Starting...' : 'Go Live'}
+          </button>
+        </div>
+
+        {rulesBlocked && (
+          <div className="rounded-2xl bg-amber-500/15 border border-amber-500/40 p-4 space-y-2 text-xs">
+            <p className="font-extrabold text-[#8a6420]">
+              Enable Live Rooms in Firebase Console
+            </p>
+            <p className="text-[#1d1b22] leading-relaxed">
+              Your Firestore rules on <b>edir-payment-system</b> don’t allow access to{' '}
+              <code className="font-mono">liveRooms</code> yet. Add this inside{' '}
+              <b>Firestore Database → Rules</b> and click <b>Publish</b>:
+            </p>
+            <pre className="rounded-xl bg-[#1d1b22] text-[#f7e7be] p-3 overflow-x-auto text-[11px] leading-relaxed">
+              {LIVE_RULES_SNIPPET}
+            </pre>
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard?.writeText(LIVE_RULES_SNIPPET);
+                toast('Rules copied');
+              }}
+              className="px-3 py-1.5 rounded-full bg-amber-500 text-slate-900 font-bold"
+            >
+              Copy rules
+            </button>
+          </div>
+        )}
+
+        {invitedRooms.length > 0 && (
+          <section className="space-y-2">
+            <h3 className="text-sm font-extrabold uppercase tracking-wide text-amber-500">
+              Live Invitations ({invitedRooms.length})
+            </h3>
+            {invitedRooms.map((r) => (
+              <div
+                key={r.id}
+                className="flex items-center gap-3 p-3 rounded-2xl bg-slate-800 border border-amber-500/50"
+              >
+                {r.hostPhoto ? (
+                  <img
+                    src={r.hostPhoto}
+                    alt={r.hostName}
+                    referrerPolicy="no-referrer"
+                    className="w-11 h-11 rounded-full object-cover shrink-0"
+                  />
+                ) : (
+                  <div className="w-11 h-11 rounded-full bg-emerald-800 text-white font-bold flex items-center justify-center shrink-0">
+                    {r.hostName.charAt(0)}
+                  </div>
+                )}
+                <div className="flex-1 min-w-0">
+                  <p className="font-bold text-sm truncate">{r.title}</p>
+                  <p className="text-xs text-slate-400 truncate">
+                    {r.hostName} invited you to Guest Room
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleJoinRoom(r, true)}
+                  className="px-3 py-1.5 rounded-full bg-amber-500 text-slate-900 text-xs font-extrabold shrink-0"
+                >
+                  Join
+                </button>
+              </div>
+            ))}
+          </section>
+        )}
+
+        <section className="space-y-2">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-extrabold">Live Now ({rooms.length})</h3>
+          </div>
+          {!rooms.length ? (
+            <p className="text-sm text-slate-400 py-8 text-center">
+              Nobody is live right now. Tap Go Live to start a room and invite friends!
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {rooms.map((r) => (
+                <div
+                  key={r.id}
+                  className="flex items-center gap-3 p-3 rounded-2xl bg-slate-800 border border-slate-700"
+                >
+                  <div className="relative shrink-0">
+                    {r.hostPhoto ? (
+                      <img
+                        src={r.hostPhoto}
+                        alt={r.hostName}
+                        referrerPolicy="no-referrer"
+                        className="w-12 h-12 rounded-full object-cover border-2 border-red-500"
+                      />
+                    ) : (
+                      <div className="w-12 h-12 rounded-full bg-emerald-800 text-white font-bold flex items-center justify-center border-2 border-red-500">
+                        {r.hostName.charAt(0)}
+                      </div>
+                    )}
+                    <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 px-1.5 rounded-full bg-red-600 text-[9px] font-extrabold text-white">
+                      LIVE
+                    </span>
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="font-bold text-sm truncate">{r.title}</p>
+                    <p className="text-xs text-slate-400 truncate">
+                      {r.hostName} · {r.viewers?.length || 1} watching ·{' '}
+                      {(r.guests?.length || 0) + 1}/4 seats
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleJoinRoom(r, false)}
+                    className="px-3.5 py-1.5 rounded-full bg-emerald-800 text-white text-xs font-bold shrink-0"
+                  >
+                    Watch
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+    );
+  }
+
+  // ACTIVE LIVE ROOM
+  const seats: LiveGuest[] = [
+    {
+      uid: room.hostUid,
+      name: room.hostName,
+      photo: room.hostPhoto,
+      joinedAt: room.created,
+    },
+    ...(room.guests || []),
+  ];
+
+  const pendingRequests = room.guestRequests || [];
+  const friendList = people
+    .filter((p) => p.uid !== myUid)
+    .filter((p) =>
+      (p.name || '').toLowerCase().includes(inviteQuery.trim().toLowerCase()) ||
+      (p.username || '').toLowerCase().includes(inviteQuery.trim().toLowerCase())
+    )
+    .sort((a, b) => {
+      const aFollow = follows.includes(a.uid) ? 1 : 0;
+      const bFollow = follows.includes(b.uid) ? 1 : 0;
+      return bFollow - aFollow;
+    });
+
+  const gridClass =
+    seats.length <= 1
+      ? 'grid-cols-1'
+      : seats.length === 2
+      ? 'grid-cols-1 grid-rows-2'
+      : 'grid-cols-2 grid-rows-2';
+
+  return (
+    <div className="relative h-full flex flex-col bg-[#08080b] text-white overflow-hidden">
+      {/* Top Room Header */}
+      <div className="flex items-center gap-2 px-3 py-2 bg-black/50 backdrop-blur-sm z-10 border-b border-white/10">
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-600 text-[10px] font-extrabold shrink-0">
+          ● LIVE
+        </span>
+        <div className="flex-1 min-w-0">
+          <p className="text-xs font-bold truncate">{room.title}</p>
+          <p className="text-[10px] text-white/65">
+            {room.viewers?.length || 1} watching · {seats.length}/4 in Guest Room
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setSheet(sheet === 'guests' ? 'none' : 'guests')}
+          className="relative p-2 rounded-full bg-white/10 hover:bg-white/20 shrink-0"
+          aria-label="Guest Room"
+        >
+          <Users size={16} />
+          {isHost && pendingRequests.length > 0 && (
+            <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-red-600 text-[10px] font-extrabold flex items-center justify-center">
+              {pendingRequests.length}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => setSheet(sheet === 'invite' ? 'none' : 'invite')}
+          className="p-2 rounded-full bg-white/10 hover:bg-white/20 shrink-0"
+          aria-label="Invite Friends"
+        >
+          <UserPlus size={16} />
+        </button>
+        <button
+          type="button"
+          onClick={handleLeave}
+          className="px-2.5 py-1 rounded-full bg-red-600 text-[11px] font-bold flex items-center gap-1 shrink-0"
+        >
+          <PhoneOff size={12} /> {isHost ? 'End' : 'Leave'}
+        </button>
+      </div>
+
+      {/* Stage Video Grid */}
+      <div className={`flex-1 min-h-0 p-2 grid gap-2 ${gridClass}`}>
+        {seats.map((seat) => {
+          const self = seat.uid === myUid;
+          const stream = self ? localStream : remoteStreams[seat.uid] || null;
+          return (
+            <VideoTile
+              key={seat.uid}
+              stream={stream}
+              name={seat.name}
+              photo={seat.photo}
+              isHost={seat.uid === room.hostUid}
+              isSelf={self}
+              muted={self || seat.muted}
+              camOff={self ? !camOn : false}
+              compact={seats.length > 2}
+            />
+          );
+        })}
+      </div>
+
+      {/* Error banner */}
+      {error && (
+        <p role="alert" className="px-3 py-1 bg-amber-500/20 text-amber-300 text-xs text-center">
+          {error}
+        </p>
+      )}
+
+      {/* Live Chat Messages */}
+      <div className="px-3 max-h-28 overflow-y-auto space-y-1 pointer-events-auto no-scrollbar">
+        {messages.slice(-20).map((m) => (
+          <p key={m.id} className="text-xs leading-snug break-words">
+            <span className="font-bold text-amber-400 mr-1.5">{m.name}</span>
+            <span className="text-white/95">{m.text}</span>
+          </p>
+        ))}
+        <div ref={chatEndRef} />
+      </div>
+
+      {/* Bottom Controls + Chat Input */}
+      <div className="p-2.5 space-y-2 bg-black/60 backdrop-blur-sm border-t border-white/10">
+        <div className="flex items-center gap-2">
+          {onStage ? (
+            <>
+              <button
+                type="button"
+                aria-label={micOn ? 'Mute mic' : 'Unmute mic'}
+                onClick={toggleMic}
+                className={`p-2 rounded-full ${micOn ? 'bg-white/15' : 'bg-red-600'}`}
+              >
+                {micOn ? <Mic size={16} /> : <MicOff size={16} />}
+              </button>
+              <button
+                type="button"
+                aria-label={camOn ? 'Turn camera off' : 'Turn camera on'}
+                onClick={toggleCam}
+                className={`p-2 rounded-full ${camOn ? 'bg-white/15' : 'bg-red-600'}`}
+              >
+                {camOn ? <Video size={16} /> : <VideoOff size={16} />}
+              </button>
+              <button
+                type="button"
+                aria-label="Switch camera"
+                onClick={flipCam}
+                className="p-2 rounded-full bg-white/15"
+              >
+                <RefreshCw size={16} />
+              </button>
+            </>
+          ) : isInvited ? (
+            <button
+              type="button"
+              disabled={joiningGuest}
+              onClick={async () => {
+                setJoiningGuest(true);
+                const ok = await cloud.joinGuestSeatDirect(room.id, profile);
+                setJoiningGuest(false);
+                if (ok) toast('You are live in the Guest Room!');
+                else toast('Guest Room is full.');
+              }}
+              className="px-3 py-1.5 rounded-full bg-amber-500 text-slate-900 text-xs font-extrabold whitespace-nowrap shrink-0"
+            >
+              {joiningGuest ? 'Joining...' : 'Join Guest Room'}
+            </button>
+          ) : hasRequestedGuest ? (
+            <button
+              type="button"
+              onClick={() => cloud.cancelGuestRequest(room.id)}
+              className="px-3 py-1.5 rounded-full bg-white/15 text-white text-xs font-bold whitespace-nowrap shrink-0"
+            >
+              Requested · Cancel
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                cloud.requestGuestSeat(room.id, profile);
+                toast('Guest Room request sent!');
+              }}
+              className="px-3 py-1.5 rounded-full bg-emerald-800 text-white text-xs font-bold whitespace-nowrap shrink-0"
+            >
+              Request Guest
+            </button>
+          )}
+
+          <input
+            value={chatText}
+            maxLength={200}
+            onChange={(e) => setChatText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) sendChat();
+            }}
+            placeholder="Say something..."
+            className="flex-1 min-w-0 rounded-full px-3 py-1.5 text-sm bg-white/15 text-white placeholder-white/50 border border-white/20 focus:outline-none"
+          />
+          <button
+            type="button"
+            aria-label="Send live message"
+            onClick={sendChat}
+            className="p-2 rounded-full bg-emerald-800 text-white shrink-0"
+          >
+            <Send size={15} />
+          </button>
+        </div>
+      </div>
+
+      {/* Guest Room Sheet */}
+      {sheet === 'guests' && (
+        <div
+          className="absolute inset-0 z-20 flex flex-col justify-end bg-black/55"
+          onClick={() => setSheet('none')}
+        >
+          <div
+            className="max-h-[70%] flex flex-col rounded-t-3xl bg-[#faf8f5] text-[#1d1b22] p-4 space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-700 pb-2">
+              <h3 className="font-extrabold">Guest Room ({seats.length}/4)</h3>
+              <button aria-label="Close" onClick={() => setSheet('none')}>
+                <X size={20} />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto space-y-3">
+              <div>
+                <p className="text-xs font-bold text-slate-400 uppercase mb-1.5">On Stage</p>
+                {seats.map((seat) => (
+                  <div
+                    key={seat.uid}
+                    className="flex items-center gap-3 py-2 border-b border-slate-700/60"
+                  >
+                    <div className="w-9 h-9 rounded-full bg-emerald-800 text-white font-bold flex items-center justify-center overflow-hidden shrink-0">
+                      {seat.photo ? (
+                        <img
+                          src={seat.photo}
+                          alt={seat.name}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        seat.name.charAt(0)
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-bold truncate">
+                        {seat.name} {seat.uid === room.hostUid ? '(Host)' : '(Guest)'}
+                      </p>
+                    </div>
+                    {seat.uid !== room.hostUid && (isHost || seat.uid === myUid) && (
+                      <button
+                        type="button"
+                        onClick={() => cloud.removeGuestSeat(room.id, seat.uid)}
+                        className="px-3 py-1 rounded-full bg-slate-800 text-xs font-bold"
+                      >
+                        {seat.uid === myUid ? 'Leave' : 'Remove'}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {isHost && pendingRequests.length > 0 && (
+                <div>
+                  <p className="text-xs font-bold text-amber-500 uppercase mb-1.5">
+                    Guest Requests ({pendingRequests.length})
+                  </p>
+                  {pendingRequests.map((req) => (
+                    <div
+                      key={req.uid}
+                      className="flex items-center gap-2 py-2 border-b border-slate-700/60"
+                    >
+                      <p className="flex-1 text-sm font-bold truncate">{req.name}</p>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const ok = await cloud.acceptGuestSeat(room.id, req);
+                          if (!ok) toast('Guest Room is full (max 4 seats).');
+                        }}
+                        className="px-3 py-1 rounded-full bg-amber-500 text-slate-900 text-xs font-extrabold"
+                      >
+                        Accept
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => cloud.cancelGuestRequest(room.id, req.uid)}
+                        className="px-3 py-1 rounded-full bg-slate-800 text-xs font-bold"
+                      >
+                        Decline
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {!isHost && !isGuest && seats.length < 4 && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (isInvited) {
+                      const ok = await cloud.joinGuestSeatDirect(room.id, profile);
+                      if (ok) {
+                        toast('Joined Guest Room!');
+                        setSheet('none');
+                      }
+                    } else if (!hasRequestedGuest) {
+                      await cloud.requestGuestSeat(room.id, profile);
+                      toast('Guest Room request sent!');
+                    }
+                  }}
+                  className="w-full py-2.5 rounded-2xl bg-amber-500 text-slate-900 font-extrabold text-sm"
+                >
+                  {isInvited
+                    ? 'Join Guest Room Now'
+                    : hasRequestedGuest
+                    ? 'Waiting for host approval...'
+                    : 'Request to Join Guest Room'}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Friend Invitation Sheet */}
+      {sheet === 'invite' && (
+        <div
+          className="absolute inset-0 z-20 flex flex-col justify-end bg-black/55"
+          onClick={() => setSheet('none')}
+        >
+          <div
+            className="max-h-[75%] flex flex-col rounded-t-3xl bg-[#faf8f5] text-[#1d1b22] p-4 space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-700 pb-2">
+              <h3 className="font-extrabold">Invite Friends</h3>
+              <button aria-label="Close" onClick={() => setSheet('none')}>
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  const url = `${window.location.origin}/?live=${room.id}`;
+                  await navigator.clipboard?.writeText(url);
+                  toast('Invite link copied');
+                }}
+                className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-2xl bg-slate-800 text-xs font-bold"
+              >
+                <Copy size={14} /> Copy link
+              </button>
+              <button
+                type="button"
+                onClick={() => shareInviteLink(room.id, room.title)}
+                className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-2xl bg-amber-500 text-slate-900 text-xs font-extrabold"
+              >
+                <Share2 size={14} /> Share invite
+              </button>
+            </div>
+
+            <input
+              value={inviteQuery}
+              onChange={(e) => setInviteQuery(e.target.value)}
+              placeholder="Search friends..."
+              className="w-full rounded-full px-4 py-2 text-sm"
+            />
+
+            <div className="flex-1 overflow-y-auto space-y-1">
+              {friendList.map((p) => {
+                const invited = (room.invitedUids || []).includes(p.uid);
+                const onStageNow =
+                  p.uid === room.hostUid || (room.guests || []).some((g) => g.uid === p.uid);
+                const isFriend = follows.includes(p.uid);
+                return (
+                  <div
+                    key={p.uid}
+                    className="flex items-center gap-3 py-2 border-b border-slate-700/60"
+                  >
+                    <div className="w-9 h-9 rounded-full bg-emerald-800 text-white font-bold flex items-center justify-center overflow-hidden shrink-0">
+                      {p.photo ? (
+                        <img
+                          src={p.photo}
+                          alt={p.name || 'User'}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        (p.name || 'U').charAt(0)
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-bold truncate">{p.name || 'User'}</p>
+                      <p className="text-[11px] text-slate-400">
+                        {onStageNow ? 'In Guest Room' : isFriend ? 'Following' : 'Creator'}
+                      </p>
+                    </div>
+                    {onStageNow ? (
+                      <span className="px-3 py-1 rounded-full bg-emerald-800/15 text-[#3F5BD9] text-xs font-bold">
+                        Live
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={invited}
+                        onClick={async () => {
+                          await cloud.inviteFriendToLive(
+                            room.id,
+                            p.uid,
+                            profile?.name || me?.displayName || 'Friend',
+                            room.title
+                          );
+                          toast(`Invited ${p.name || 'friend'}!`);
+                        }}
+                        className={`px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1 ${
+                          invited
+                            ? 'bg-slate-800 text-slate-400'
+                            : 'bg-amber-500 text-slate-900'
+                        }`}
+                      >
+                        {invited ? (
+                          <>
+                            <Check size={12} /> Invited
+                          </>
+                        ) : (
+                          'Invite'
+                        )}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+              {!friendList.length && (
+                <p className="text-xs text-slate-400 text-center py-6">
+                  No matching friends found.
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

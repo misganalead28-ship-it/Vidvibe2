@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Pencil, Send } from 'lucide-react';
 import * as cloud from '../cloud';
-import type { FeedPost, MessageDoc, PersonProfile, PostDoc } from '../types';
+import type { FeedPost, LiveRoomDoc, MessageDoc, PersonProfile, PostDoc } from '../types';
 
 const FIELD =
   'w-full mt-2 rounded-2xl p-3 text-base focus:outline-none';
@@ -515,93 +515,25 @@ export function Friends({ people, me, follows }: FriendsProps) {
   );
 }
 
-interface LiveProps {
-  onState: (active: boolean) => void;
-}
-
-export function Live({ onState }: LiveProps) {
-  const ref = useRef<HTMLVideoElement | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const aliveRef = useRef(true);
-  const [on, setOn] = useState(false);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    onState(on);
-    return () => onState(false);
-  }, [on, onState]);
-
-  const stop = () => {
-    streamRef.current?.getTracks().forEach((t) => t.stop());
-    streamRef.current = null;
-    if (ref.current) ref.current.srcObject = null;
-    setOn(false);
-  };
-
-  useEffect(() => {
-    aliveRef.current = true;
-    return () => {
-      aliveRef.current = false;
-      streamRef.current?.getTracks().forEach((t) => t.stop());
-    };
-  }, []);
-
-  const start = async () => {
-    setError('');
-    try {
-      const m = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user' },
-        audio: true,
-      });
-      if (!aliveRef.current || streamRef.current) {
-        m.getTracks().forEach((t) => t.stop());
-        return;
-      }
-      streamRef.current = m;
-      if (ref.current) ref.current.srcObject = m;
-      setOn(true);
-    } catch {
-      setError('Couldn’t open the camera. Allow camera and microphone access, then try again.');
-    }
-  };
-
-  return (
-    <div className="h-full flex flex-col p-4 gap-3">
-      <h2 className="text-2xl font-extrabold">Live</h2>
-      <video
-        ref={ref}
-        autoPlay
-        muted
-        playsInline
-        className="flex-1 min-h-0 w-full object-cover rounded-3xl bg-black"
-      />
-      <p className="text-xs text-slate-400 text-center">
-        Camera preview only. Nobody else can watch yet.
-      </p>
-      {error && (
-        <p role="alert" className="text-sm text-amber-400">
-          {error}
-        </p>
-      )}
-      <button
-        onClick={on ? stop : start}
-        className="py-3 rounded-2xl bg-amber-500 text-slate-900 font-extrabold"
-      >
-        {on ? 'Stop camera' : 'Start camera'}
-      </button>
-    </div>
-  );
-}
-
 interface InboxViewProps {
   messages: MessageDoc[];
   onChat: (uid: string) => void;
   me: cloud.User | null;
   posts: PostDoc[];
   people: PersonProfile[];
+  liveRooms: LiveRoomDoc[];
+  onJoinLive: (roomId: string) => void;
 }
 
-export function InboxView({ messages, onChat, me, posts, people }: InboxViewProps) {
+export function InboxView({
+  messages,
+  onChat,
+  me,
+  posts,
+  people,
+  liveRooms,
+  onJoinLive,
+}: InboxViewProps) {
   if (!me) {
     return (
       <div className="h-full p-6 text-center">
@@ -616,6 +548,7 @@ export function InboxView({ messages, onChat, me, posts, people }: InboxViewProp
   }
   const nameOf = (id: string) => people.find((p) => p.uid === id)?.name || 'Someone';
   const mine = posts.filter((p) => p.uid === me.uid);
+  const invitedRooms = liveRooms.filter((r) => (r.invitedUids || []).includes(me.uid));
   const items: [string, string, string][] = [
     ...people
       .filter((p) => (p.following || []).includes(me.uid))
@@ -653,6 +586,26 @@ export function InboxView({ messages, onChat, me, posts, people }: InboxViewProp
   return (
     <div className="h-full overflow-y-auto p-5">
       <h2 className="text-2xl font-extrabold mb-3">Inbox</h2>
+      {invitedRooms.map((r) => (
+        <div
+          key={'live-' + r.id}
+          className="flex items-center gap-3 p-3 mb-2 rounded-2xl bg-slate-800 border border-amber-500/50"
+        >
+          <div className="flex-1 min-w-0">
+            <p className="text-xs font-extrabold text-amber-500">LIVE INVITATION</p>
+            <p className="text-sm font-bold truncate">
+              {r.hostName}: {r.title}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onJoinLive(r.id)}
+            className="px-3.5 py-1.5 rounded-full bg-amber-500 text-slate-900 text-xs font-extrabold shrink-0"
+          >
+            Join
+          </button>
+        </div>
+      ))}
       {latestThreads.map(([id, m]) => (
         <button
           key={id}
@@ -668,8 +621,10 @@ export function InboxView({ messages, onChat, me, posts, people }: InboxViewProp
           <b className="text-amber-400">{who}</b> {what}
         </p>
       ))}
-      {!items.length && !messages.length && (
-        <p className="text-slate-400">New followers, likes and comments will appear here.</p>
+      {!items.length && !messages.length && !invitedRooms.length && (
+        <p className="text-slate-400">
+          Live invites, new followers, likes and comments will appear here.
+        </p>
       )}
     </div>
   );

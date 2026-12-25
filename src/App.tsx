@@ -2,10 +2,19 @@ import { useCallback, useEffect, useState } from 'react';
 import { Home, Inbox, PlusSquare, Search, User, Users } from 'lucide-react';
 import * as cloud from './cloud';
 import { FeedView } from './components/FeedView';
-import { Chat, Friends, InboxView, Live, Profile, UserPage } from './components/SocialViews';
+import { Chat, Friends, InboxView, Profile, UserPage } from './components/SocialViews';
+import { LiveRoom } from './components/LiveRoom';
 import { SplashScreen } from './components/SplashScreen';
 import { UploadView } from './components/UploadView';
-import type { FeedPost, MessageDoc, PersonProfile, PostDoc, PublishPayload, SocialState } from './types';
+import type {
+  FeedPost,
+  LiveRoomDoc,
+  MessageDoc,
+  PersonProfile,
+  PostDoc,
+  PublishPayload,
+  SocialState,
+} from './types';
 
 type TabKey = 'home' | 'friends' | 'upload' | 'inbox' | 'profile' | 'live';
 
@@ -78,13 +87,22 @@ export default function App() {
   const [query, setQuery] = useState<string | null>(() =>
     new URLSearchParams(window.location.search).get('u')
   );
+  const [joinLiveId, setJoinLiveId] = useState<string | null>(() =>
+    new URLSearchParams(window.location.search).get('live')
+  );
   const [isLive, setIsLive] = useState(false);
   const [view, setView] = useState<string | null>(null);
   const [chat, setChat] = useState<string | null>(null);
   const [messages, setMessages] = useState<MessageDoc[]>([]);
+  const [liveRooms, setLiveRooms] = useState<LiveRoomDoc[]>([]);
+  const [liveDenied, setLiveDenied] = useState(false);
   const [me, setMe] = useState<cloud.User | null>(null);
   const [posts, setPosts] = useState<PostDoc[]>([]);
   const [people, setPeople] = useState<PersonProfile[]>([]);
+
+  useEffect(() => {
+    if (joinLiveId) setTab('live');
+  }, [joinLiveId]);
 
   useEffect(
     () =>
@@ -95,6 +113,14 @@ export default function App() {
     []
   );
   useEffect(() => cloud.watchPosts(setPosts), []);
+  useEffect(() => {
+    if (!me) {
+      setLiveRooms([]);
+      setLiveDenied(false);
+      return;
+    }
+    return cloud.watchLiveRooms(setLiveRooms, setLiveDenied);
+  }, [me]);
   useEffect(() => {
     if (!me) {
       setPeople([]);
@@ -162,6 +188,9 @@ export default function App() {
   const inSubView = Boolean(me && (chat || view));
   const onHomeFeed = tab === 'home' && !inSubView;
   const isLightHeader = !onHomeFeed || feedMode === 'shop';
+  const liveInviteCount = me
+    ? liveRooms.filter((r) => (r.invitedUids || []).includes(me.uid)).length
+    : 0;
 
   return (
     <div id="r" lang="en" className="flex justify-center bg-black" style={{ height: '100dvh', minHeight: 560 }}>
@@ -239,7 +268,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setTab('live')}
-              className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold border whitespace-nowrap shrink-0 ${
+              className={`relative px-2.5 py-1 rounded-full text-[11px] font-extrabold border whitespace-nowrap shrink-0 ${
                 isLive
                   ? 'bg-red-600 border-red-600 text-white'
                   : isLightHeader
@@ -248,6 +277,11 @@ export default function App() {
               }`}
             >
               ● LIVE
+              {liveInviteCount > 0 && !isLive && (
+                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-600 text-white text-[9px] font-extrabold flex items-center justify-center">
+                  {liveInviteCount}
+                </span>
+              )}
             </button>
           </div>
         </header>
@@ -310,12 +344,30 @@ export default function App() {
                   me={me}
                   posts={posts}
                   people={people}
+                  liveRooms={liveRooms}
+                  onJoinLive={(roomId) => {
+                    setJoinLiveId(roomId);
+                    setTab('live');
+                  }}
                 />
               )}
               {tab === 'friends' && (
                 <Friends people={people} me={me} follows={follows} />
               )}
-              {tab === 'live' && <Live onState={setIsLive} />}
+              {tab === 'live' && (
+                <LiveRoom
+                  me={me}
+                  profile={profile}
+                  people={people}
+                  follows={follows}
+                  rooms={liveRooms}
+                  rulesBlocked={liveDenied}
+                  initialRoomId={joinLiveId}
+                  onClearInitialRoom={() => setJoinLiveId(null)}
+                  onState={setIsLive}
+                  toast={toast}
+                />
+              )}
               {tab === 'upload' && !me && (
                 <div className="p-6 text-center">
                   <button
