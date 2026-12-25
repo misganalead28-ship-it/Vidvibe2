@@ -30,6 +30,7 @@ import {
   type SavedDraftMeta,
   type UploadInitialDraft,
 } from './UploadView';
+import { VideoEditor } from './VideoEditor';
 
 interface TemplatePreset {
   id: string;
@@ -415,8 +416,38 @@ export function CreatorStudio({
 
   const ringPct = Math.min(100, (elapsed / MAX_RECORD_SEC) * 100);
 
-  // UPLOAD / POST REVIEW SCREEN
+  // UPLOAD / TIMELINE EDITOR SCREEN
   if (studioMode === 'upload') {
+    if (initialDraft?.file) {
+      return (
+        <VideoEditor
+          file={initialDraft.file}
+          kind={
+            initialDraft.kind ||
+            (initialDraft.file.type.startsWith('image/') ? 'image' : 'video')
+          }
+          initialFilter={initialDraft.filter}
+          initialMusic={initialDraft.music}
+          initialSpeed={initialDraft.speed}
+          onBack={() => setStudioMode('camera')}
+          onReplaceFile={(file) =>
+            setInitialDraft((prev) => ({
+              ...prev,
+              file,
+              kind: file.type.startsWith('image/') ? 'image' : 'video',
+            }))
+          }
+          onPost={(payload) => {
+            onAdd(payload);
+            onClose();
+          }}
+          onSaveDraft={saveDraft}
+          signedIn={signedIn}
+          onSignIn={onSignIn}
+          toast={toast}
+        />
+      );
+    }
     return (
       <div className="absolute inset-0 z-40 flex flex-col bg-[#faf8f5] text-[#1d1b22]">
         <div className="flex items-center gap-2 px-3 py-2 border-b border-[#e9e3d6] bg-white">
@@ -504,7 +535,7 @@ export function CreatorStudio({
               <p className="text-sm text-white/85">{camError}</p>
               <button
                 type="button"
-                onClick={() => openUploadWithDraft({ filter, music, speed })}
+                onClick={() => galleryInputRef.current?.click()}
                 className="px-5 py-2.5 rounded-full bg-amber-500 text-slate-900 font-extrabold text-sm"
               >
                 Upload from gallery
@@ -792,7 +823,7 @@ export function CreatorStudio({
           <div className="grid grid-cols-[1fr_92px] gap-3">
             <button
               type="button"
-              onClick={() => openUploadWithDraft({ filter, music, speed })}
+              onClick={() => galleryInputRef.current?.click()}
               className="rounded-2xl bg-gradient-to-br from-[#fff9f2] via-[#f7efe6] to-[#e9f5f0] text-[#111] py-5 px-4 flex flex-col items-center justify-center gap-1.5 font-extrabold shadow-lg active:scale-[0.98] transition"
             >
               <span className="w-7 h-7 rounded-full bg-[#111] text-white flex items-center justify-center">
