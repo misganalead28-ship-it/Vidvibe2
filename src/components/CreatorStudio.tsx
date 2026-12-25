@@ -11,10 +11,19 @@ import {
   Timer,
   Type,
   Upload,
+  Wand2,
   X,
 } from 'lucide-react';
 import { TRACKS } from '../music';
 import type { PostCategory, PublishPayload, TextStyle } from '../types';
+import {
+  BEAUTIFY_PRESETS,
+  combineCssFilters,
+  LIVE_EFFECTS,
+  overlayStyle,
+  type BeautifyPreset,
+  type OverlayEffect,
+} from './liveEffects';
 import {
   FILTERS,
   UploadView,
@@ -107,6 +116,7 @@ const MAX_RECORD_SEC = 60;
 interface CreatorStudioProps {
   onClose: () => void;
   onAdd: (payload: PublishPayload) => void;
+  onOpenLive: () => void;
   creator: string;
   signedIn: boolean;
   onSignIn: () => void;
@@ -116,6 +126,7 @@ interface CreatorStudioProps {
 export function CreatorStudio({
   onClose,
   onAdd,
+  onOpenLive,
   creator,
   signedIn,
   onSignIn,
@@ -125,6 +136,8 @@ export function CreatorStudio({
   const [captureKind, setCaptureKind] = useState<'video' | 'photo'>('video');
   const [facing, setFacing] = useState<'user' | 'environment'>('user');
   const [filter, setFilter] = useState('none');
+  const [beautify, setBeautify] = useState<BeautifyPreset>(BEAUTIFY_PRESETS[0]);
+  const [overlay, setOverlay] = useState<OverlayEffect>('none');
   const [showFilters, setShowFilters] = useState(false);
   const [music, setMusic] = useState('');
   const [showSounds, setShowSounds] = useState(false);
@@ -237,7 +250,8 @@ export function CreatorStudio({
     canvas.height = vid.videoHeight;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    if (filter !== 'none') ctx.filter = filter;
+    const activeCss = combineCssFilters(filter, beautify.filter);
+    if (activeCss !== 'none') ctx.filter = activeCss;
     if (facing === 'user') {
       ctx.translate(canvas.width, 0);
       ctx.scale(-1, 1);
@@ -289,7 +303,7 @@ export function CreatorStudio({
           openUploadWithDraft({
             file,
             kind: 'video',
-            filter,
+            filter: combineCssFilters(filter, beautify.filter),
             music,
             speed,
           });
@@ -466,9 +480,23 @@ export function CreatorStudio({
             autoPlay
             muted
             playsInline
-            style={{ filter }}
+            style={{ filter: combineCssFilters(filter, beautify.filter) }}
             className={`w-full h-full object-cover ${facing === 'user' ? 'scale-x-[-1]' : ''}`}
           />
+          {beautify.glowOpacity > 0 && (
+            <div
+              className="absolute inset-0 pointer-events-none"
+              style={{
+                background: `radial-gradient(circle at 50% 42%, rgba(255,244,232,${beautify.glowOpacity}), transparent 70%)`,
+              }}
+            />
+          )}
+          {overlayStyle(overlay) && (
+            <div
+              className="absolute inset-0 pointer-events-none"
+              style={overlayStyle(overlay)!}
+            />
+          )}
 
           {camError && (
             <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#121216] p-8 text-center gap-4">
@@ -570,41 +598,82 @@ export function CreatorStudio({
             </button>
             <button
               type="button"
-              aria-label="Filters"
+              aria-label="Beautify"
+              onClick={() => {
+                const idx = BEAUTIFY_PRESETS.findIndex((b) => b.id === beautify.id);
+                const next = BEAUTIFY_PRESETS[(idx + 1) % BEAUTIFY_PRESETS.length];
+                setBeautify(next);
+                toast(`Beautify: ${next.label}`);
+              }}
+              className="flex flex-col items-center gap-1 text-[10px] font-bold drop-shadow"
+            >
+              <span
+                className={`w-10 h-10 rounded-full backdrop-blur-sm flex items-center justify-center ${
+                  beautify.id !== 'off' ? 'bg-amber-500 text-slate-900' : 'bg-black/40'
+                }`}
+              >
+                <Wand2 size={18} />
+              </span>
+              {beautify.id !== 'off' ? beautify.label : 'Beautify'}
+            </button>
+            <button
+              type="button"
+              aria-label="Effects"
               onClick={() => setShowFilters((x) => !x)}
               className="flex flex-col items-center gap-1 text-[10px] font-bold drop-shadow"
             >
               <span
                 className={`w-10 h-10 rounded-full backdrop-blur-sm flex items-center justify-center ${
-                  showFilters || filter !== 'none'
+                  showFilters || filter !== 'none' || overlay !== 'none'
                     ? 'bg-amber-500 text-slate-900'
                     : 'bg-black/40'
                 }`}
               >
                 <Sparkles size={18} />
               </span>
-              Filters
+              Effects
             </button>
           </div>
 
-          {/* Filter Strip (over camera) */}
+          {/* Effects & Filter Strip (over camera) */}
           {showFilters && (
             <div className="absolute bottom-32 inset-x-0 z-10 px-3">
-              <div className="flex gap-2 overflow-x-auto no-scrollbar py-2 px-1 bg-black/45 backdrop-blur-md rounded-2xl">
-                {FILTERS.map(([css, label]) => (
-                  <button
-                    key={label}
-                    type="button"
-                    onClick={() => setFilter(css)}
-                    className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap shrink-0 transition ${
-                      filter === css
-                        ? 'bg-amber-500 text-slate-900'
-                        : 'bg-white/15 text-white'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
+              <div className="bg-black/55 backdrop-blur-md rounded-2xl p-2 space-y-2">
+                <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+                  {LIVE_EFFECTS.filter((e) => e.overlay || e.id === 'none').map((eff) => (
+                    <button
+                      key={eff.id}
+                      type="button"
+                      onClick={() => {
+                        setOverlay(eff.overlay || 'none');
+                        if (eff.id === 'none') setFilter('none');
+                      }}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap shrink-0 ${
+                        overlay === (eff.overlay || 'none') && (eff.overlay || eff.id === 'none')
+                          ? 'bg-emerald-800 text-white'
+                          : 'bg-white/15 text-white'
+                      }`}
+                    >
+                      {eff.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex gap-2 overflow-x-auto no-scrollbar">
+                  {FILTERS.map(([css, label]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      onClick={() => setFilter(css)}
+                      className={`px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap shrink-0 transition ${
+                        filter === css
+                          ? 'bg-amber-500 text-slate-900'
+                          : 'bg-white/15 text-white'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           )}
@@ -814,8 +883,18 @@ export function CreatorStudio({
         </div>
       )}
 
-      {/* Bottom CAMERA | CREATE Switcher */}
-      <div className="flex items-center justify-center gap-8 py-3 bg-[#08080a] border-t border-white/10 text-xs font-extrabold tracking-widest shrink-0">
+      {/* Bottom LIVE | CAMERA | CREATE Switcher */}
+      <div className="flex items-center justify-center gap-7 py-3 bg-[#08080a] border-t border-white/10 text-xs font-extrabold tracking-widest shrink-0">
+        <button
+          type="button"
+          onClick={() => {
+            stopCamera();
+            onOpenLive();
+          }}
+          className="text-white/55 hover:text-white"
+        >
+          LIVE
+        </button>
         <button
           type="button"
           onClick={() => setStudioMode('camera')}

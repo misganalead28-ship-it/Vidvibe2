@@ -127,12 +127,32 @@ body {
   box-shadow: 0 6px 22px rgba(60, 45, 20, 0.14);
 }
 
+#r nav.nav-glass {
+  background: rgba(10, 10, 14, 0.42);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+}
+
 #r input:not([type="range"]):not([type="checkbox"]),
 #r textarea,
 #r select {
   background: #fff;
   color: #1d1b22;
   border: 1px solid rgba(212, 175, 103, 0.45);
+}
+
+#r input.input-glass {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+#r input.input-glass::placeholder {
+  color: rgba(255, 255, 255, 0.72);
 }
 
 /* Hide scrollbars on snap feed & horizontal strips */

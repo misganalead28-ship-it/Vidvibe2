@@ -188,6 +188,7 @@ export default function App() {
 
   const inSubView = Boolean(me && (chat || view));
   const onHomeFeed = tab === 'home' && !inSubView;
+  const onLiveStudio = tab === 'live' && !inSubView;
   const isLightHeader = !onHomeFeed || feedMode === 'shop';
   const liveInviteCount = me
     ? liveRooms.filter((r) => (r.invitedUids || []).includes(me.uid)).length
@@ -197,6 +198,7 @@ export default function App() {
     <div id="r" lang="en" className="flex justify-center bg-black" style={{ height: '100dvh', minHeight: 560 }}>
       <SplashScreen />
       <div className="relative flex flex-col w-full max-w-md h-full bg-slate-900 text-white overflow-hidden">
+        {!onLiveStudio && (
         <header
           className={`flex items-center flex-nowrap gap-1.5 px-2.5 py-2.5 z-20 ${
             onHomeFeed
@@ -286,6 +288,7 @@ export default function App() {
             </button>
           </div>
         </header>
+        )}
 
         {sending !== null && (
           <div
@@ -365,6 +368,7 @@ export default function App() {
                   rulesBlocked={liveDenied}
                   initialRoomId={joinLiveId}
                   onClearInitialRoom={() => setJoinLiveId(null)}
+                  onClose={() => setTab('home')}
                   onState={setIsLive}
                   toast={toast}
                 />
@@ -402,7 +406,12 @@ export default function App() {
           )}
         </main>
 
-        <nav className="grid grid-cols-5 items-end mx-3 mb-2 rounded-3xl shadow-2xl">
+        {!(onLiveStudio && isLive) && (
+        <nav
+          className={`grid grid-cols-5 items-end mx-3 mb-2 rounded-3xl shadow-2xl ${
+            onLiveStudio ? 'nav-glass absolute bottom-0 inset-x-0 z-20' : ''
+          }`}
+        >
           {(
             [
               ['home', 'Home', Home],
@@ -430,7 +439,13 @@ export default function App() {
               }}
               aria-current={tab === key ? 'page' : undefined}
               className={`flex flex-col items-center py-2 text-xs font-bold ${
-                tab === key ? 'text-amber-500' : 'text-slate-400'
+                tab === key
+                  ? onLiveStudio
+                    ? 'text-white'
+                    : 'text-amber-500'
+                  : onLiveStudio
+                  ? 'text-white/75'
+                  : 'text-slate-400'
               }`}
             >
               {key === 'upload' ? (
@@ -450,11 +465,16 @@ export default function App() {
             </button>
           ))}
         </nav>
+        )}
 
         {studioOpen && (
           <CreatorStudio
             onClose={() => setStudioOpen(false)}
             onAdd={add}
+            onOpenLive={() => {
+              setStudioOpen(false);
+              setTab('live');
+            }}
             creator={name.trim() || 'Guest'}
             signedIn={!!me}
             onSignIn={cloud.login}

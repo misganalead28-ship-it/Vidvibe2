@@ -9,11 +9,15 @@ import {
   Radio,
   RefreshCw,
   Send,
+  Settings,
   Share2,
+  Sparkles,
+  Target,
   UserPlus,
   Users,
   Video,
   VideoOff,
+  Wand2,
   X,
 } from 'lucide-react';
 import * as cloud from '../cloud';
@@ -24,6 +28,14 @@ import type {
   LiveSignalDoc,
   PersonProfile,
 } from '../types';
+import {
+  BEAUTIFY_PRESETS,
+  combineCssFilters,
+  LIVE_EFFECTS,
+  overlayStyle,
+  type BeautifyPreset,
+  type LiveEffectOption,
+} from './liveEffects';
 
 const RTC_CONFIG: RTCConfiguration = {
   iceServers: [
@@ -41,6 +53,10 @@ function VideoTile({
   isSelf,
   camOff,
   compact,
+  videoFilter,
+  glowOpacity,
+  overlay,
+  mirror,
 }: {
   stream: MediaStream | null;
   name: string;
@@ -50,6 +66,10 @@ function VideoTile({
   isSelf?: boolean;
   camOff?: boolean;
   compact?: boolean;
+  videoFilter?: string;
+  glowOpacity?: number;
+  overlay?: LiveEffectOption['overlay'];
+  mirror?: boolean;
 }) {
   const ref = useRef<HTMLVideoElement | null>(null);
 
@@ -63,13 +83,30 @@ function VideoTile({
   return (
     <div className="relative w-full h-full bg-[#121216] overflow-hidden rounded-2xl border border-white/10 flex items-center justify-center">
       {stream && !camOff ? (
-        <video
-          ref={ref}
-          autoPlay
-          playsInline
-          muted={muted}
-          className={`w-full h-full object-cover ${isSelf ? 'scale-x-[-1]' : ''}`}
-        />
+        <>
+          <video
+            ref={ref}
+            autoPlay
+            playsInline
+            muted={muted}
+            style={{ filter: videoFilter || 'none' }}
+            className={`w-full h-full object-cover ${isSelf && mirror !== false ? 'scale-x-[-1]' : ''}`}
+          />
+          {glowOpacity && glowOpacity > 0 ? (
+            <div
+              className="absolute inset-0 pointer-events-none"
+              style={{
+                background: `radial-gradient(circle at 50% 42%, rgba(255,244,232,${glowOpacity}), transparent 70%)`,
+              }}
+            />
+          ) : null}
+          {overlayStyle(overlay) && (
+            <div
+              className="absolute inset-0 pointer-events-none"
+              style={overlayStyle(overlay)!}
+            />
+          )}
+        </>
       ) : (
         <div className="flex flex-col items-center gap-2 text-white/80">
           {photo ? (
@@ -110,6 +147,7 @@ interface LiveRoomProps {
   rulesBlocked?: boolean;
   initialRoomId: string | null;
   onClearInitialRoom: () => void;
+  onClose?: () => void;
   onState: (active: boolean) => void;
   toast: (msg: string) => void;
 }
@@ -130,6 +168,7 @@ export function LiveRoom({
   rulesBlocked = false,
   initialRoomId,
   onClearInitialRoom,
+  onClose,
   onState,
   toast,
 }: LiveRoomProps) {
@@ -139,21 +178,29 @@ export function LiveRoom({
   const [facing, setFacing] = useState<'user' | 'environment'>('user');
   const [micOn, setMicOn] = useState(true);
   const [camOn, setCamOn] = useState(true);
+  const [camStatus, setCamStatus] = useState<'requesting' | 'ready' | 'denied' | 'unavailable'>('requesting');
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({});
   const [messages, setMessages] = useState<LiveMessageDoc[]>([]);
   const [chatText, setChatText] = useState('');
-  const [sheet, setSheet] = useState<'none' | 'guests' | 'invite'>('none');
+  const [sheet, setSheet] = useState<'none' | 'guests' | 'invite' | 'effects' | 'settings' | 'rooms' | 'rules'>('none');
   const [inviteQuery, setInviteQuery] = useState('');
   const [error, setError] = useState('');
   const [joiningGuest, setJoiningGuest] = useState(false);
+  const [beautify, setBeautify] = useState<BeautifyPreset>(BEAUTIFY_PRESETS[0]);
+  const [effect, setEffect] = useState<LiveEffectOption>(LIVE_EFFECTS[0]);
+  const [mirrorSelf, setMirrorSelf] = useState(true);
+  const [allowGuestRequests, setAllowGuestRequests] = useState(true);
+  const [liveGoal, setLiveGoal] = useState('');
 
   const localStreamRef = useRef<MediaStream | null>(null);
+  const lobbyPreviewRef = useRef<HTMLVideoElement | null>(null);
   const peersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const seenSignalsRef = useRef<Set<string>>(new Set());
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const prevOnStageRef = useRef(false);
+  const micOnRef = useRef(true);
 
   const room = useMemo(
     () => rooms.find((r) => r.id === activeRoomId) || null,
@@ -200,25 +247,67 @@ export function LiveRoom({
 
   const startLocalMedia = useCallback(
     async (mode: 'user' | 'environment' = 'user'): Promise<MediaStream | null> => {
-      if (localStreamRef.current) return localStreamRef.current;
+      if (localStreamRef.current) {
+        setCamStatus('ready');
+        return localStreamRef.current;
+      }
+      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+        setCamStatus('unavailable');
+        setError('Camera & mic are unavailable in this browser or iframe.');
+        return null;
+      }
+      setCamStatus('requesting');
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: mode },
           audio: true,
         });
+        stream.getAudioTracks().forEach((t) => {
+          t.enabled = micOnRef.current;
+        });
         localStreamRef.current = stream;
         setLocalStream(stream);
-        setMicOn(true);
         setCamOn(true);
+        setCamStatus('ready');
         setError('');
         return stream;
-      } catch {
-        setError('Couldn’t access camera or mic. Allow permissions and try again.');
+      } catch (e) {
+        const name = (e as { name?: string })?.name || '';
+        const denied =
+          name === 'NotAllowedError' ||
+          name === 'PermissionDeniedError' ||
+          name === 'SecurityError';
+        setCamStatus(denied ? 'denied' : 'unavailable');
+        setError(
+          denied
+            ? 'Camera/microphone permission was denied. Allow permissions in your browser or iframe settings.'
+            : 'Camera or microphone is unavailable. Check device access and retry.'
+        );
         return null;
       }
     },
     []
   );
+
+  // Keep micOnRef synced for fresh streams
+  useEffect(() => {
+    micOnRef.current = micOn;
+  }, [micOn]);
+
+  // Attach background camera preview stream to the full-screen lobby video element
+  useEffect(() => {
+    const el = lobbyPreviewRef.current;
+    if (!el || room) return;
+    if (el.srcObject !== localStream) el.srcObject = localStream;
+    if (localStream) el.play().catch(() => {});
+  }, [localStream, room, camStatus]);
+
+  // Start real-time camera preview immediately when entering the Live Studio lobby
+  useEffect(() => {
+    if (activeRoomId || room) return;
+    startLocalMedia(facing);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeRoomId, room]);
 
   // If opened from an invite link (?live=ROOM_ID), auto-join that room
   useEffect(() => {
@@ -231,7 +320,7 @@ export function LiveRoom({
     }
   }, [initialRoomId, me, rooms, onClearInitialRoom]);
 
-  // Acquire or release local media when stage status changes
+  // Acquire or release local media when stage status changes inside an active room
   useEffect(() => {
     if (!activeRoomId || !room) {
       prevOnStageRef.current = false;
@@ -525,8 +614,12 @@ export function LiveRoom({
   };
 
   const flipCam = async () => {
-    if (!localStreamRef.current) return;
     const nextFacing = facing === 'user' ? 'environment' : 'user';
+    if (!localStreamRef.current) {
+      setFacing(nextFacing);
+      await startLocalMedia(nextFacing);
+      return;
+    }
     try {
       const nextStream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: nextFacing },
@@ -545,6 +638,11 @@ export function LiveRoom({
         const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
         if (sender) sender.replaceTrack(newVideoTrack).catch(() => {});
       });
+      if (lobbyPreviewRef.current && !room) {
+        lobbyPreviewRef.current.srcObject = null;
+        lobbyPreviewRef.current.srcObject = localStreamRef.current;
+        lobbyPreviewRef.current.play().catch(() => {});
+      }
       setFacing(nextFacing);
     } catch {
       toast('Could not switch camera');
@@ -575,157 +673,284 @@ export function LiveRoom({
     }
   };
 
-  // LOBBY VIEW (no active room joined)
+  // LOBBY VIEW — Full-screen 9:16 real-time live camera background + sleek glassmorphism overlay
   if (!room) {
     return (
-      <div className="h-full overflow-y-auto p-4 space-y-5 text-[#1d1b22]">
-        <div className="rounded-3xl bg-gradient-to-br from-[#1d1b22] via-[#2b2632] to-[#1a1620] text-white p-5 shadow-xl space-y-3 border border-amber-500/30">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-red-600 text-white text-[11px] font-extrabold">
-              <Radio size={12} /> LIVE STUDIO
-            </span>
-            <span className="text-xs text-white/70">Up to 4 seats in Guest Room</span>
-          </div>
-          <h2 className="text-xl font-extrabold">Go Live with Friends</h2>
-          <input
-            value={title}
-            maxLength={60}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Live title (optional)"
-            className="w-full rounded-2xl px-4 py-2.5 text-sm bg-white text-[#1d1b22]"
-          />
-          {error && (
-            <p role="alert" className="text-xs text-amber-300 font-semibold">
-              {error}
-            </p>
+      <div className="relative w-full h-full bg-black text-white overflow-hidden">
+        {/* Full-screen 9:16 live camera feed background */}
+        <div className="absolute inset-0 bg-gradient-to-br from-[#0e1017] via-[#1a1626] to-[#090b10]">
+          {localStream && camStatus === 'ready' && (
+            <video
+              ref={lobbyPreviewRef}
+              autoPlay
+              playsInline
+              muted
+              className={`w-full h-full object-cover ${
+                facing === 'user' && mirrorSelf ? 'scale-x-[-1]' : ''
+              }`}
+            />
           )}
-          <button
-            type="button"
-            onClick={handleGoLive}
-            disabled={creating}
-            className="w-full py-3 rounded-2xl bg-amber-500 text-slate-900 font-extrabold shadow-lg disabled:opacity-60"
-          >
-            {!me ? 'Sign in to Go Live' : creating ? 'Starting...' : 'Go Live'}
-          </button>
+          {/* Subtle top & bottom scrim for legible glass controls without darkening the camera */}
+          <div className="absolute inset-0 pointer-events-none bg-gradient-to-b from-black/45 via-transparent to-black/60" />
         </div>
 
-        {rulesBlocked && (
-          <div className="rounded-2xl bg-amber-500/15 border border-amber-500/40 p-4 space-y-2 text-xs">
-            <p className="font-extrabold text-[#8a6420]">
-              Enable Live Rooms in Firebase Console
-            </p>
-            <p className="text-[#1d1b22] leading-relaxed">
-              Your Firestore rules on <b>edir-payment-system</b> don’t allow access to{' '}
-              <code className="font-mono">liveRooms</code> yet. Add this inside{' '}
-              <b>Firestore Database → Rules</b> and click <b>Publish</b>:
-            </p>
-            <pre className="rounded-xl bg-[#1d1b22] text-[#f7e7be] p-3 overflow-x-auto text-[11px] leading-relaxed">
-              {LIVE_RULES_SNIPPET}
-            </pre>
-            <button
-              type="button"
-              onClick={() => {
-                navigator.clipboard?.writeText(LIVE_RULES_SNIPPET);
-                toast('Rules copied');
-              }}
-              className="px-3 py-1.5 rounded-full bg-amber-500 text-slate-900 font-bold"
-            >
-              Copy rules
-            </button>
+        {/* Camera permission / unavailable fallback */}
+        {(camStatus === 'denied' || camStatus === 'unavailable') && (
+          <div className="absolute inset-0 z-10 flex items-center justify-center px-6 pb-28">
+            <div className="w-full max-w-xs rounded-3xl bg-black/45 backdrop-blur-md border border-white/15 p-5 text-center space-y-3 shadow-2xl">
+              <div className="w-12 h-12 mx-auto rounded-full bg-white/10 border border-white/15 flex items-center justify-center">
+                <VideoOff size={22} className="text-amber-400" />
+              </div>
+              <div className="space-y-1.5">
+                <p className="text-sm font-extrabold">
+                  ካሜራና ማይክሮፎን ፍቃድ ያስፈልጋል
+                </p>
+                <p className="text-xs text-white/85 leading-relaxed">
+                  እባክዎ በብራውዘርዎ ወይም በ iframe ቅንብሮች የካሜራ እና ማይክሮፎን ፍቃድ ይፍቀዱ እና ድጋሚ ይሞክሩ።
+                </p>
+                <p className="text-[11px] text-white/65 leading-relaxed">
+                  Camera or microphone access is blocked or unavailable. Please allow browser/iframe permissions and try again.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => startLocalMedia(facing)}
+                className="inline-flex items-center justify-center gap-1.5 px-5 py-2 rounded-full bg-gradient-to-r from-[#ff2d55] to-[#e11d48] text-white text-xs font-extrabold shadow-lg"
+              >
+                <RefreshCw size={13} /> Retry Permission
+              </button>
+            </div>
           </div>
         )}
 
-        {invitedRooms.length > 0 && (
-          <section className="space-y-2">
-            <h3 className="text-sm font-extrabold uppercase tracking-wide text-amber-500">
-              Live Invitations ({invitedRooms.length})
-            </h3>
-            {invitedRooms.map((r) => (
-              <div
-                key={r.id}
-                className="flex items-center gap-3 p-3 rounded-2xl bg-slate-800 border border-amber-500/50"
+        {camStatus === 'requesting' && (
+          <div className="absolute inset-0 z-10 flex items-center justify-center pb-28 pointer-events-none">
+            <div className="px-4 py-2 rounded-full bg-black/35 backdrop-blur-md border border-white/15 text-xs font-semibold text-white/90">
+              Starting camera...
+            </div>
+          </div>
+        )}
+
+        {/* Minimal transparent top bar */}
+        <div className="absolute top-0 inset-x-0 z-20 flex items-center justify-between px-3.5 pt-3.5">
+          <div className="flex items-center gap-2">
+            {onClose && (
+              <button
+                type="button"
+                aria-label="Close Live Studio"
+                onClick={onClose}
+                className="w-9 h-9 rounded-full bg-black/30 backdrop-blur-md border border-white/15 flex items-center justify-center text-white hover:bg-black/45 transition"
               >
-                {r.hostPhoto ? (
-                  <img
-                    src={r.hostPhoto}
-                    alt={r.hostName}
-                    referrerPolicy="no-referrer"
-                    className="w-11 h-11 rounded-full object-cover shrink-0"
-                  />
-                ) : (
-                  <div className="w-11 h-11 rounded-full bg-emerald-800 text-white font-bold flex items-center justify-center shrink-0">
-                    {r.hostName.charAt(0)}
-                  </div>
+                <X size={18} />
+              </button>
+            )}
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/30 backdrop-blur-md border border-white/15 text-[11px] font-extrabold tracking-wide">
+              <span className="w-2 h-2 rounded-full bg-[#ff2d55] animate-pulse" />
+              LIVE
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {rulesBlocked && (
+              <button
+                type="button"
+                onClick={() => setSheet(sheet === 'rules' ? 'none' : 'rules')}
+                className="px-2.5 py-1 rounded-full bg-amber-500/25 backdrop-blur-md border border-amber-400/50 text-amber-200 text-[11px] font-bold"
+              >
+                Rules
+              </button>
+            )}
+            {rooms.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setSheet(sheet === 'rooms' ? 'none' : 'rooms')}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/30 backdrop-blur-md border border-white/15 text-[11px] font-bold"
+              >
+                <Users size={13} />
+                {rooms.length} Live
+                {invitedRooms.length > 0 && (
+                  <span className="w-2 h-2 rounded-full bg-[#ff2d55]" />
                 )}
-                <div className="flex-1 min-w-0">
-                  <p className="font-bold text-sm truncate">{r.title}</p>
-                  <p className="text-xs text-slate-400 truncate">
-                    {r.hostName} invited you to Guest Room
-                  </p>
-                </div>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Sleek glassmorphic floating control layer over the live camera */}
+        <div className="absolute inset-x-3 bottom-[84px] z-20 space-y-2">
+          {sheet === 'settings' && (
+            <div className="rounded-2xl bg-black/40 backdrop-blur-md border border-white/15 p-3 space-y-2.5 text-xs shadow-xl">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-white/95">Settings</span>
                 <button
                   type="button"
-                  onClick={() => handleJoinRoom(r, true)}
-                  className="px-3 py-1.5 rounded-full bg-amber-500 text-slate-900 text-xs font-extrabold shrink-0"
+                  aria-label="Close settings"
+                  onClick={() => setSheet('none')}
+                  className="text-white/70 hover:text-white"
                 >
-                  Join
+                  <X size={15} />
                 </button>
               </div>
-            ))}
-          </section>
-        )}
-
-        <section className="space-y-2">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-extrabold">Live Now ({rooms.length})</h3>
-          </div>
-          {!rooms.length ? (
-            <p className="text-sm text-slate-400 py-8 text-center">
-              Nobody is live right now. Tap Go Live to start a room and invite friends!
-            </p>
-          ) : (
-            <div className="space-y-2.5">
-              {rooms.map((r) => (
-                <div
-                  key={r.id}
-                  className="flex items-center gap-3 p-3 rounded-2xl bg-slate-800 border border-slate-700"
-                >
-                  <div className="relative shrink-0">
-                    {r.hostPhoto ? (
-                      <img
-                        src={r.hostPhoto}
-                        alt={r.hostName}
-                        referrerPolicy="no-referrer"
-                        className="w-12 h-12 rounded-full object-cover border-2 border-red-500"
-                      />
-                    ) : (
-                      <div className="w-12 h-12 rounded-full bg-emerald-800 text-white font-bold flex items-center justify-center border-2 border-red-500">
-                        {r.hostName.charAt(0)}
-                      </div>
-                    )}
-                    <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 px-1.5 rounded-full bg-red-600 text-[9px] font-extrabold text-white">
-                      LIVE
-                    </span>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="font-bold text-sm truncate">{r.title}</p>
-                    <p className="text-xs text-slate-400 truncate">
-                      {r.hostName} · {r.viewers?.length || 1} watching ·{' '}
-                      {(r.guests?.length || 0) + 1}/4 seats
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleJoinRoom(r, false)}
-                    className="px-3.5 py-1.5 rounded-full bg-emerald-800 text-white text-xs font-bold shrink-0"
-                  >
-                    Watch
-                  </button>
-                </div>
-              ))}
+              <label className="flex items-center justify-between text-white/90">
+                <span>Mirror front camera</span>
+                <input
+                  type="checkbox"
+                  checked={mirrorSelf}
+                  onChange={(e) => setMirrorSelf(e.target.checked)}
+                />
+              </label>
+              <label className="flex items-center justify-between text-white/90">
+                <span>Allow guest requests</span>
+                <input
+                  type="checkbox"
+                  checked={allowGuestRequests}
+                  onChange={(e) => setAllowGuestRequests(e.target.checked)}
+                />
+              </label>
             </div>
           )}
-        </section>
+
+          {sheet === 'rules' && rulesBlocked && (
+            <div className="rounded-2xl bg-black/55 backdrop-blur-md border border-amber-400/40 p-3 space-y-2 text-xs shadow-xl">
+              <div className="flex items-center justify-between">
+                <p className="font-extrabold text-amber-300">Enable liveRooms rules</p>
+                <button
+                  type="button"
+                  aria-label="Close rules"
+                  onClick={() => setSheet('none')}
+                  className="text-white/70"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+              <pre className="rounded-xl bg-black/55 text-[#f7e7be] p-2.5 overflow-x-auto text-[10px] leading-relaxed">
+                {LIVE_RULES_SNIPPET}
+              </pre>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(LIVE_RULES_SNIPPET);
+                  toast('Rules copied');
+                }}
+                className="px-3 py-1 rounded-full bg-amber-500 text-slate-900 font-bold text-[11px]"
+              >
+                Copy rules
+              </button>
+            </div>
+          )}
+
+          {sheet === 'rooms' && rooms.length > 0 && (
+            <div className="max-h-56 overflow-y-auto rounded-2xl bg-black/45 backdrop-blur-md border border-white/15 p-3 space-y-2 shadow-xl">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-extrabold">Active Rooms</span>
+                <button
+                  type="button"
+                  aria-label="Close active rooms"
+                  onClick={() => setSheet('none')}
+                  className="text-white/70"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+              {rooms.map((r) => {
+                const invited = invitedRooms.some((ir) => ir.id === r.id);
+                return (
+                  <div
+                    key={r.id}
+                    className="flex items-center gap-2.5 p-2 rounded-xl bg-white/10 border border-white/10"
+                  >
+                    <div className="w-9 h-9 rounded-full bg-emerald-800 text-white font-bold flex items-center justify-center overflow-hidden shrink-0">
+                      {r.hostPhoto ? (
+                        <img
+                          src={r.hostPhoto}
+                          alt={r.hostName}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        r.hostName.charAt(0)
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-bold truncate">{r.title}</p>
+                      <p className="text-[10px] text-white/70 truncate">
+                        {invited ? `${r.hostName} invited you` : `${r.hostName} · ${r.viewers?.length || 1} watching`}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleJoinRoom(r, invited)}
+                      className={`px-3 py-1 rounded-full text-[11px] font-bold shrink-0 ${
+                        invited ? 'bg-amber-500 text-slate-900' : 'bg-white/20 text-white'
+                      }`}
+                    >
+                      {invited ? 'Join' : 'Watch'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Main glassmorphic controls bar: Title + Flip + Mic + Settings + Go LIVE */}
+          <div className="rounded-3xl bg-black/30 backdrop-blur-md border border-white/15 p-3 space-y-2.5 shadow-[0_8px_32px_rgba(0,0,0,0.3)]">
+            <input
+              value={title}
+              maxLength={60}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Add a title (optional)"
+              className="input-glass w-full rounded-2xl px-3.5 py-2 text-sm focus:outline-none focus:border-white/40"
+            />
+            {error && camStatus === 'ready' && (
+              <p role="alert" className="text-[11px] text-amber-300 font-semibold px-1">
+                {error}
+              </p>
+            )}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                aria-label="Flip camera"
+                onClick={flipCam}
+                className="w-10 h-10 rounded-full bg-white/12 hover:bg-white/20 border border-white/15 flex items-center justify-center shrink-0 transition"
+              >
+                <RefreshCw size={17} />
+              </button>
+              <button
+                type="button"
+                aria-label={micOn ? 'Mute microphone' : 'Unmute microphone'}
+                onClick={toggleMic}
+                className={`w-10 h-10 rounded-full border flex items-center justify-center shrink-0 transition ${
+                  micOn
+                    ? 'bg-white/12 hover:bg-white/20 border-white/15 text-white'
+                    : 'bg-red-600/85 border-red-400/50 text-white'
+                }`}
+              >
+                {micOn ? <Mic size={17} /> : <MicOff size={17} />}
+              </button>
+              <button
+                type="button"
+                aria-label="Settings"
+                onClick={() => setSheet(sheet === 'settings' ? 'none' : 'settings')}
+                className={`w-10 h-10 rounded-full border flex items-center justify-center shrink-0 transition ${
+                  sheet === 'settings'
+                    ? 'bg-white/25 border-white/40 text-white'
+                    : 'bg-white/12 hover:bg-white/20 border-white/15 text-white'
+                }`}
+              >
+                <Settings size={17} />
+              </button>
+              <button
+                type="button"
+                onClick={handleGoLive}
+                disabled={creating}
+                className="flex-1 h-10 px-4 rounded-full bg-gradient-to-r from-[#ff2d55] to-[#e11d48] text-white text-sm font-extrabold shadow-lg disabled:opacity-60 inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+              >
+                <Radio size={15} />
+                {!me ? 'Sign in to Go LIVE' : creating ? 'Starting...' : 'Go LIVE'}
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
     );
   }
@@ -804,6 +1029,15 @@ export function LiveRoom({
         </button>
       </div>
 
+      {/* LIVE goal pill */}
+      {liveGoal && (
+        <div className="px-3 pt-1.5">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[11px] font-bold">
+            <Target size={12} /> Goal: {liveGoal}
+          </div>
+        </div>
+      )}
+
       {/* Stage Video Grid */}
       <div className={`flex-1 min-h-0 p-2 grid gap-2 ${gridClass}`}>
         {seats.map((seat) => {
@@ -820,10 +1054,70 @@ export function LiveRoom({
               muted={self || seat.muted}
               camOff={self ? !camOn : false}
               compact={seats.length > 2}
+              videoFilter={self ? combineCssFilters(effect.filter, beautify.filter) : undefined}
+              glowOpacity={self ? beautify.glowOpacity : 0}
+              overlay={self ? effect.overlay : undefined}
+              mirror={mirrorSelf}
             />
           );
         })}
       </div>
+
+      {/* Inline Effects Picker inside Active Room */}
+      {onStage && sheet === 'effects' && (
+        <div className="px-3 pb-1.5">
+          <div className="flex gap-1.5 overflow-x-auto no-scrollbar bg-black/60 rounded-full p-1.5">
+            {LIVE_EFFECTS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setEffect(opt)}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap shrink-0 ${
+                  effect.id === opt.id
+                    ? 'bg-amber-500 text-slate-900'
+                    : 'bg-white/15 text-white'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Inline Quick Settings inside Active Room */}
+      {onStage && sheet === 'settings' && (
+        <div className="px-3 pb-1.5">
+          <div className="rounded-2xl bg-black/75 border border-white/15 p-3 space-y-2 text-xs">
+            <label className="flex items-center justify-between">
+              <span>Mirror front camera</span>
+              <input
+                type="checkbox"
+                checked={mirrorSelf}
+                onChange={(e) => setMirrorSelf(e.target.checked)}
+              />
+            </label>
+            <label className="flex items-center justify-between">
+              <span>Allow guest requests</span>
+              <input
+                type="checkbox"
+                checked={allowGuestRequests}
+                onChange={(e) => setAllowGuestRequests(e.target.checked)}
+              />
+            </label>
+            <div className="flex items-center gap-2">
+              <span className="shrink-0">LIVE goal</span>
+              <input
+                value={liveGoal}
+                maxLength={40}
+                onChange={(e) => setLiveGoal(e.target.value)}
+                placeholder="e.g. 50 likes"
+                className="flex-1 min-w-0 rounded-xl px-2.5 py-1 text-xs bg-white/15 text-white placeholder-white/50 border border-white/20"
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Error banner */}
       {error && (
@@ -871,6 +1165,43 @@ export function LiveRoom({
                 className="p-2 rounded-full bg-white/15"
               >
                 <RefreshCw size={16} />
+              </button>
+              <button
+                type="button"
+                aria-label="Beautify"
+                onClick={() => {
+                  const idx = BEAUTIFY_PRESETS.findIndex((b) => b.id === beautify.id);
+                  const next = BEAUTIFY_PRESETS[(idx + 1) % BEAUTIFY_PRESETS.length];
+                  setBeautify(next);
+                  toast(`Beautify: ${next.label}`);
+                }}
+                className={`p-2 rounded-full ${
+                  beautify.id !== 'off' ? 'bg-amber-500 text-slate-900' : 'bg-white/15'
+                }`}
+              >
+                <Wand2 size={16} />
+              </button>
+              <button
+                type="button"
+                aria-label="Effects"
+                onClick={() => setSheet(sheet === 'effects' ? 'none' : 'effects')}
+                className={`p-2 rounded-full ${
+                  sheet === 'effects' || effect.id !== 'none'
+                    ? 'bg-amber-500 text-slate-900'
+                    : 'bg-white/15'
+                }`}
+              >
+                <Sparkles size={16} />
+              </button>
+              <button
+                type="button"
+                aria-label="Settings"
+                onClick={() => setSheet(sheet === 'settings' ? 'none' : 'settings')}
+                className={`p-2 rounded-full ${
+                  sheet === 'settings' ? 'bg-amber-500 text-slate-900' : 'bg-white/15'
+                }`}
+              >
+                <Settings size={16} />
               </button>
             </>
           ) : isInvited ? (
