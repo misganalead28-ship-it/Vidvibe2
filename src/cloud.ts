@@ -1,0 +1,270 @@
+import { initializeApp } from 'firebase/app';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
+import {
+  addDoc,
+  arrayRemove,
+  arrayUnion,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getFirestore,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import type { MessageDoc, PersonProfile, PostDoc, PublishPayload } from './types';
+
+const firebaseConfig = {
+  apiKey: 'AIzaSyAvoofHzzLMGjBbuHEG3HW5MLBXumJXzgk',
+  authDomain: 'edir-payment-system.firebaseapp.com',
+  projectId: 'edir-payment-system',
+  storageBucket: 'edir-payment-system.firebasestorage.app',
+  messagingSenderId: '820155991547',
+  appId: '1:820155991547:web:a67dba45c6134c975e775e',
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+const CLOUDINARY_URL = 'https://api.cloudinary.com/v1_1/f6lrerbz/auto/upload';
+const CLOUDINARY_PRESET = 'Vidvibe';
+
+type ErrorListener = (message: string, code?: string) => void;
+let errorListener: ErrorListener | null = null;
+
+export function setErrorListener(fn: ErrorListener | null) {
+  errorListener = fn;
+}
+
+const reportError = (err: unknown) => {
+  const e = err as { code?: string; message?: string };
+  const code = e?.code || '';
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return;
+  }
+  if (code === 'auth/unauthorized-domain') {
+    const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+    errorListener?.(
+      `Add "${host}" to Authorized domains in Firebase Console (Authentication → Settings).`,
+      code
+    );
+    return;
+  }
+  if (code === 'auth/popup-blocked') {
+    errorListener?.('Sign-in popup was blocked by your browser. Allow popups and try again.', code);
+    return;
+  }
+  const msg = code || e?.message || 'Something went wrong';
+  console.error('VidVibe:', msg, err);
+  errorListener?.(msg, code);
+};
+
+export const login = () => signInWithPopup(auth, new GoogleAuthProvider()).catch(reportError);
+
+export const logout = () => signOut(auth).catch(reportError);
+
+export const watchUser = (cb: (user: User | null) => void) =>
+  onAuthStateChanged(auth, (user) => {
+    if (user) {
+      getDoc(doc(db, 'users', user.uid))
+        .then((snap) => {
+          const data = snap.data() || {};
+          return setDoc(
+            doc(db, 'users', user.uid),
+            {
+              name: data.name || user.displayName || 'User',
+              photo: data.photo ?? (user.photoURL || ''),
+            },
+            { merge: true }
+          );
+        })
+        .catch(reportError);
+    }
+    cb(user);
+  });
+
+export const watchPosts = (cb: (posts: PostDoc[]) => void) =>
+  onSnapshot(
+    query(collection(db, 'posts'), orderBy('created', 'desc'), limit(200)),
+    (snap) => cb(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PostDoc, 'id'>) }))),
+    reportError
+  );
+
+export const watchPeople = (cb: (people: PersonProfile[]) => void) =>
+  onSnapshot(
+    collection(db, 'users'),
+    (snap) => cb(snap.docs.map((d) => ({ uid: d.id, ...(d.data() as Omit<PersonProfile, 'uid'>) }))),
+    reportError
+  );
+
+async function compressImage(file: File): Promise<Blob | File> {
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, 1440 / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = bmp.width * scale;
+    canvas.height = bmp.height * scale;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return file;
+    ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, 'image/jpeg', 0.82)
+    );
+    return blob && blob.size < file.size ? blob : file;
+  } catch {
+    return file;
+  }
+}
+
+interface CloudinaryResult {
+  secure_url: string;
+  error?: { message?: string };
+}
+
+async function uploadToCloud(
+  file: Blob | File,
+  onProgress: (pct: number) => void
+): Promise<CloudinaryResult> {
+  const form = new FormData();
+  form.append('file', file);
+  form.append('upload_preset', CLOUDINARY_PRESET);
+
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', CLOUDINARY_URL);
+    xhr.upload.onprogress = (ev) => {
+      if (ev.lengthComputable) onProgress(Math.round((ev.loaded / ev.total) * 100));
+    };
+    xhr.onload = () => {
+      let json: Partial<CloudinaryResult> = {};
+      try {
+        json = JSON.parse(xhr.responseText);
+      } catch {
+        // handled below
+      }
+      if (json.secure_url) resolve(json as CloudinaryResult);
+      else reject(new Error(json.error?.message || 'Cloudinary upload failed'));
+    };
+    xhr.onerror = () => reject(new Error('Network error'));
+    xhr.send(form);
+  });
+}
+
+export async function publish(
+  payload: PublishPayload,
+  onProgress: (pct: number) => void
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Please sign in first.');
+  const id = String(Date.now());
+  const mediaFile = payload.kind === 'image' ? await compressImage(payload.file) : payload.file;
+  const uploaded = await uploadToCloud(mediaFile, onProgress);
+  const music = payload.musicFile
+    ? (await uploadToCloud(payload.musicFile, () => {})).secure_url
+    : payload.music || '';
+  const transform = payload.kind === 'image' ? 'f_jpg,q_auto' : 'f_mp4,vc_h264,q_auto';
+  const src = uploaded.secure_url.replace('/upload/', `/upload/${transform}/`);
+
+  await setDoc(doc(db, 'posts', id), {
+    uid: user.uid,
+    creator: payload.profile?.name || user.displayName || 'User',
+    username: payload.profile?.username || '',
+    src,
+    kind: payload.kind,
+    filter: payload.filter || 'none',
+    start: payload.start || 0,
+    end: payload.end || 0,
+    speed: payload.speed || 1,
+    text: payload.text || '',
+    textStyle: payload.textStyle || {},
+    photo: payload.profile?.photo || user.photoURL || '',
+    music,
+    mute: !!payload.mute,
+    cat: payload.cat,
+    caption: payload.caption,
+    phone: payload.phone,
+    likedBy: [],
+    comments: [],
+    created: Date.now(),
+  });
+}
+
+export const setLike = (postId: string, liked: boolean) => {
+  const user = auth.currentUser;
+  if (!user) return Promise.resolve();
+  return updateDoc(doc(db, 'posts', postId), {
+    likedBy: liked ? arrayUnion(user.uid) : arrayRemove(user.uid),
+  }).catch(reportError);
+};
+
+export const addComment = (postId: string, what: string) => {
+  const user = auth.currentUser;
+  if (!user) return Promise.resolve();
+  return updateDoc(doc(db, 'posts', postId), {
+    comments: arrayUnion({
+      who: user.displayName || 'User',
+      what,
+      at: Date.now(),
+    }),
+  }).catch(reportError);
+};
+
+export const setFollow = (targetUid: string, follow: boolean) => {
+  const user = auth.currentUser;
+  if (!user) return Promise.resolve();
+  return setDoc(
+    doc(db, 'users', user.uid),
+    { following: follow ? arrayUnion(targetUid) : arrayRemove(targetUid) },
+    { merge: true }
+  ).catch(reportError);
+};
+
+export const removePost = (post: { id: string }) =>
+  deleteDoc(doc(db, 'posts', post.id)).catch(reportError);
+
+export const saveProfile = (data: Partial<PersonProfile>) => {
+  const user = auth.currentUser;
+  if (!user) return Promise.reject(new Error('Please sign in first.'));
+  return setDoc(doc(db, 'users', user.uid), data, { merge: true });
+};
+
+export const uploadImage = async (file: File): Promise<string> =>
+  (await uploadToCloud(await compressImage(file), () => {})).secure_url;
+
+export const watchMessages = (uid: string, cb: (messages: MessageDoc[]) => void) =>
+  onSnapshot(
+    query(collection(db, 'messages'), where('members', 'array-contains', uid)),
+    (snap) =>
+      cb(
+        snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<MessageDoc, 'id'>) }))
+          .sort((a, b) => a.at - b.at)
+      ),
+    reportError
+  );
+
+export const sendMessage = (targetUid: string, text: string) => {
+  const user = auth.currentUser;
+  if (!user) return Promise.resolve();
+  return addDoc(collection(db, 'messages'), {
+    members: [user.uid, targetUid],
+    from: user.uid,
+    text,
+    at: Date.now(),
+  }).catch(reportError);
+};
+
+export type { User };

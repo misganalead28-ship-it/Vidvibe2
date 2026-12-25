@@ -1,0 +1,111 @@
+export type MediaKind = 'image' | 'video';
+
+export type PostCategory = 'News' | 'Market' | 'Entertainment';
+
+export interface TextStyle {
+  font?: string;
+  color?: string;
+  back?: string;
+  place?: string;
+  size?: number;
+  effect?: string;
+}
+
+export interface CommentRecord {
+  who: string;
+  what: string;
+  at?: number;
+}
+
+export interface PostDoc {
+  id: string;
+  uid?: string;
+  creator: string;
+  username?: string;
+  photo?: string;
+  src: string;
+  kind?: MediaKind;
+  filter?: string;
+  start?: number;
+  end?: number;
+  speed?: number;
+  text?: string;
+  textStyle?: TextStyle;
+  music?: string;
+  mute?: boolean;
+  cat: PostCategory;
+  caption: string;
+  phone?: string;
+  likedBy?: string[];
+  comments?: CommentRecord[];
+  created?: number;
+}
+
+export interface FeedPost {
+  id: string;
+  uid?: string;
+  creator: string;
+  username?: string;
+  photo?: string;
+  src: string;
+  kind?: MediaKind;
+  filter?: string;
+  start?: number;
+  end?: number;
+  speed?: number;
+  text?: string;
+  textStyle?: TextStyle;
+  music?: string;
+  mute?: boolean;
+  cat: PostCategory;
+  caption: string;
+  phone?: string;
+  created?: number;
+  likedBy: string[];
+  liked: boolean;
+  likes: number;
+  mine: boolean;
+  comments: [string, string][];
+}
+
+export interface PersonProfile {
+  uid: string;
+  name?: string;
+  photo?: string;
+  username?: string;
+  bio?: string;
+  link?: string;
+  background?: string;
+  following?: string[];
+}
+
+export interface MessageDoc {
+  id: string;
+  members: string[];
+  from: string;
+  text: string;
+  at: number;
+}
+
+export interface SocialState {
+  saved: string[];
+  follows: string[];
+}
+
+export interface PublishPayload {
+  textStyle: TextStyle;
+  start: number;
+  end: number;
+  speed: number;
+  text: string;
+  music: string;
+  musicFile: File | null;
+  mute: boolean;
+  filter: string;
+  file: File;
+  kind: MediaKind;
+  cat: PostCategory;
+  caption: string;
+  phone: string;
+  profile?: Partial<PersonProfile>;
+}

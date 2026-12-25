@@ -1,0 +1,582 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Bookmark, Heart, MessageCircle, Play, Send, Share2, X } from 'lucide-react';
+import { trackUrl } from '../music';
+import * as cloud from '../cloud';
+import type { FeedPost } from '../types';
+import { TextLayer } from './TextLayer';
+
+interface ActionProps {
+  label: string;
+  onClick: () => void;
+  children: ReactNode;
+  text: string | number;
+}
+
+function Action({ label, onClick, children, text }: ActionProps) {
+  return (
+    <button
+      aria-label={label}
+      onClick={onClick}
+      className="flex flex-col items-center gap-1 text-xs font-semibold text-white drop-shadow-lg"
+    >
+      <span className="p-3 rounded-full glass">{children}</span>
+      {text}
+    </button>
+  );
+}
+
+interface SlideProps {
+  near: boolean;
+  onProfile: (uid: string) => void;
+  onTag: (tag: string) => void;
+  saved: boolean;
+  onSave: () => void;
+  following: boolean;
+  onFollow: () => void;
+  v: FeedPost;
+  active: boolean;
+  onLike: () => void;
+  onComments: () => void;
+  onShare: () => void;
+}
+
+function Slide({
+  near,
+  onProfile,
+  onTag,
+  saved,
+  onSave,
+  following,
+  onFollow,
+  v,
+  active,
+  onLike,
+  onComments,
+  onShare,
+}: SlideProps) {
+  const ref = useRef<HTMLVideoElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const timerRef = useRef<number | null>(null);
+  const silentRef = useRef(false);
+
+  const [paused, setPaused] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [burst, setBurst] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const tap = () => {
+    if (silentRef.current) {
+      silentRef.current = false;
+      return;
+    }
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+      if (!v.liked) onLike();
+      setBurst(true);
+      window.setTimeout(() => setBurst(false), 700);
+    } else {
+      timerRef.current = window.setTimeout(() => {
+        timerRef.current = null;
+        if (v.kind !== 'image') setPaused((x) => !x);
+      }, 260);
+    }
+  };
+
+  useEffect(() => {
+    if (!active) setPaused(false);
+  }, [active]);
+
+  useEffect(() => {
+    const el = ref.current;
+    const song = audioRef.current;
+    if (!active || paused) {
+      el?.pause();
+      song?.pause();
+      return;
+    }
+    if (el) {
+      el.muted = !!v.mute;
+      el.play().catch(() => {
+        silentRef.current = true;
+        el.muted = true;
+        el.play().catch(() => setPaused(true));
+      });
+    }
+    song?.play().catch(() => {});
+    const unmute = (e: PointerEvent) => {
+      if (el) el.muted = !!v.mute;
+      song?.play().catch(() => {});
+      if (e.target !== el) silentRef.current = false;
+    };
+    window.addEventListener('pointerdown', unmute);
+    return () => {
+      window.removeEventListener('pointerdown', unmute);
+      song?.pause();
+    };
+  }, [active, paused, v.mute]);
+
+  return (
+    <section
+      data-id={v.id}
+      className="relative w-full h-full snap-start bg-black overflow-hidden text-white"
+    >
+      {v.kind === 'image' ? (
+        <img
+          src={v.src}
+          alt={v.caption || v.creator}
+          onClick={tap}
+          onError={() => setFailed(true)}
+          className="w-full h-full object-contain"
+          style={{ filter: v.filter || 'none' }}
+        />
+      ) : (
+        <video
+          ref={ref}
+          src={v.src}
+          loop
+          playsInline
+          preload={near ? 'auto' : 'metadata'}
+          onError={() => setFailed(true)}
+          onClick={tap}
+          onLoadedMetadata={(e) => {
+            const el = e.currentTarget;
+            el.playbackRate = v.speed || 1;
+            el.currentTime = v.start || 0;
+          }}
+          onPlay={(e) => {
+            e.currentTarget.playbackRate = v.speed || 1;
+          }}
+          onTimeUpdate={(e) => {
+            const el = e.currentTarget;
+            const a = v.start || 0;
+            const b = v.end || el.duration;
+            if (v.end && el.currentTime >= b) el.currentTime = a;
+            if (el.currentTime < a - 0.5) el.currentTime = a;
+            setProgress(b > a ? ((el.currentTime - a) / (b - a)) * 100 : 0);
+          }}
+          className="w-full h-full object-cover"
+          style={{ filter: v.filter || 'none' }}
+        />
+      )}
+
+      <TextLayer text={v.text} look={v.textStyle} />
+
+      {v.music && <audio ref={audioRef} src={trackUrl(v.music)} loop preload="none" />}
+
+      {failed && (
+        <div className="absolute inset-0 flex items-center justify-center bg-slate-950/95 p-10 text-center text-white text-sm">
+          This media can’t play. Check your connection or try an MP4 file.
+        </div>
+      )}
+
+      {paused && !failed && (
+        <Play
+          size={64}
+          className="absolute top-1/2 left-1/2 -mt-8 -ml-8 pointer-events-none opacity-80 text-white"
+          fill="white"
+        />
+      )}
+
+      {burst && (
+        <Heart
+          size={110}
+          fill="currentColor"
+          className="absolute top-1/2 left-1/2 -mt-14 -ml-14 text-red-500 animate-ping pointer-events-none"
+        />
+      )}
+
+      {v.kind !== 'image' && (
+        <input
+          type="range"
+          aria-label="Seek"
+          min={0}
+          max={100}
+          step={0.1}
+          value={progress}
+          onChange={(e) => {
+            const el = ref.current;
+            if (!el) return;
+            const a = v.start || 0;
+            const b = v.end || el.duration;
+            const pct = Number(e.target.value);
+            if (Number.isFinite(b) && b > a) {
+              el.currentTime = a + ((b - a) * pct) / 100;
+              setProgress(pct);
+            }
+          }}
+          className="absolute bottom-0 inset-x-0 w-full h-4 z-20 cursor-pointer"
+          style={{ accentColor: '#d4af67' }}
+        />
+      )}
+
+      <div className="absolute right-2 bottom-4 z-10 flex flex-col gap-3 items-center">
+        <div className="relative mb-2">
+          <div
+            role="button"
+            tabIndex={0}
+            aria-label={'Open profile of ' + v.creator}
+            onClick={() => v.uid && onProfile(v.uid)}
+            onKeyDown={(e) => {
+              if ((e.key === 'Enter' || e.key === ' ') && v.uid) onProfile(v.uid);
+            }}
+            className="cursor-pointer w-12 h-12 rounded-full overflow-hidden border-2 border-white bg-emerald-800 flex items-center justify-center font-bold text-white shadow-lg"
+          >
+            {v.photo ? (
+              <img
+                src={v.photo}
+                alt={v.creator}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              v.creator.charAt(0)
+            )}
+          </div>
+          {v.uid && !v.mine && !following && (
+            <button
+              aria-label={'Follow ' + v.creator}
+              onClick={onFollow}
+              className="absolute -bottom-2 left-1/2 -ml-3 w-6 h-6 rounded-full bg-red-600 text-white text-lg font-bold leading-none flex items-center justify-center"
+            >
+              +
+            </button>
+          )}
+        </div>
+        <Action label="Like" onClick={onLike} text={v.likes}>
+          <Heart color="#ff2d55" fill={v.liked ? '#ff2d55' : 'none'} />
+        </Action>
+        <Action label="Comment" onClick={onComments} text={v.comments.length}>
+          <MessageCircle color="#ffffff" />
+        </Action>
+        <Action label="Save" onClick={onSave} text="Save">
+          <Bookmark color="#ffd400" fill={saved ? '#ffd400' : 'none'} />
+        </Action>
+        <Action label="Share" onClick={onShare} text="Share">
+          <Share2 color="#ffffff" />
+        </Action>
+      </div>
+
+      <div className="absolute left-0 bottom-0 right-0 pr-20 p-4 pt-16 bg-gradient-to-t from-black to-transparent pointer-events-none drop-shadow-lg text-white">
+        <p className="font-bold">{v.creator}</p>
+        {v.caption && (
+          <p className="text-sm leading-relaxed break-words">
+            {v.caption.split(/(#[\p{L}\p{M}\p{N}_]+)/u).map((part, i) =>
+              i % 2 ? (
+                <button
+                  key={i}
+                  onClick={() => onTag(part)}
+                  className="pointer-events-auto font-bold text-amber-400"
+                >
+                  {part}
+                </button>
+              ) : (
+                part
+              )
+            )}
+          </p>
+        )}
+        {v.phone && <p className="text-xs text-amber-400 mt-1">{v.phone}</p>}
+      </div>
+    </section>
+  );
+}
+
+interface FeedProps {
+  onProfile: (uid: string) => void;
+  query: string | null;
+  setQuery: (q: string | null) => void;
+  social: { saved: string[]; follows: string[]; me: cloud.User | null };
+  toggle: (key: 'saved' | 'follows', id: string) => void;
+  videos: FeedPost[];
+  update: (id: string, fn: (v: FeedPost) => FeedPost) => void;
+  toast: (msg: string) => void;
+  mode: 'following' | 'foryou' | 'shop';
+  setMode: (mode: 'following' | 'foryou' | 'shop') => void;
+}
+
+export function FeedView({
+  onProfile,
+  query,
+  setQuery,
+  social,
+  toggle,
+  videos,
+  update,
+  toast,
+  mode,
+  setMode,
+}: FeedProps) {
+  const box = useRef<HTMLDivElement | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [text, setText] = useState('');
+  const [ranked, setRanked] = useState<string[]>([]);
+
+  const q = (query || '').trim().toLowerCase();
+  const allIds = videos.map((v) => v.id).join();
+
+  useEffect(() => {
+    const likedCats = new Set(videos.filter((v) => v.liked).map((v) => v.cat));
+    const score = (v: FeedPost) =>
+      (v.mine && v.created && Date.now() - v.created < 600000 ? 1e9 : 0) +
+      (v.uid && social.follows.includes(v.uid) ? 1000 : 0) +
+      (likedCats.has(v.cat) ? 200 : 0) +
+      v.likes;
+    setRanked([...videos].sort((a, b) => score(b) - score(a)).map((v) => v.id));
+  }, [allIds]);
+
+  const list = ranked
+    .map((id) => videos.find((v) => v.id === id))
+    .filter((v): v is FeedPost => !!v && (mode !== 'following' || (!!v.uid && social.follows.includes(v.uid))));
+
+  const open = videos.find((v) => v.id === openId);
+  const ids = list.map((v) => v.id).join();
+
+  useEffect(() => {
+    const container = box.current;
+    if (!container) return;
+    container.scrollTop = 0;
+    const io = new IntersectionObserver(
+      (entries) =>
+        entries.forEach((e) => {
+          if (e.isIntersecting) {
+            const id = (e.target as HTMLElement).dataset.id;
+            if (id) setActiveId(id);
+          }
+        }),
+      { root: container, threshold: 0.6 }
+    );
+    container.querySelectorAll('section[data-id]').forEach((s) => io.observe(s));
+    return () => io.disconnect();
+  }, [ids]);
+
+  const share = async (v: FeedPost) => {
+    const msg = `${v.caption ? v.caption + ' ' : ''}(${v.creator}) - VidVibe`;
+    try {
+      if (navigator.share) await navigator.share({ title: 'VidVibe', text: msg });
+      else {
+        await navigator.clipboard.writeText(msg);
+        toast('Copied');
+      }
+    } catch (e) {
+      if ((e as { name?: string })?.name !== 'AbortError') toast('Couldn’t share');
+    }
+  };
+
+  const postComment = () => {
+    if (!openId || !text.trim()) return;
+    update(openId, (v) => ({ ...v, comments: [...v.comments, ['You', text.trim()]] }));
+    setText('');
+  };
+
+  const activeIdx = Math.max(
+    0,
+    list.findIndex((x) => String(x.id) === activeId)
+  );
+
+  return (
+    <div className="relative h-full">
+      <div ref={box} className="h-full overflow-y-scroll snap-y snap-mandatory no-scrollbar">
+        {list.map((v, idx) => (
+          <Slide
+            key={v.id}
+            v={v}
+            saved={social.saved.includes(v.id)}
+            onSave={() => toggle('saved', v.id)}
+            following={!!v.uid && social.follows.includes(v.uid)}
+            onFollow={() => {
+              if (!v.uid) return;
+              if (social.me) cloud.setFollow(v.uid, !social.follows.includes(v.uid));
+              else cloud.login();
+            }}
+            active={mode !== 'shop' && String(v.id) === activeId}
+            onTag={setQuery}
+            onProfile={onProfile}
+            near={Math.abs(idx - activeIdx) <= 1}
+            onLike={() =>
+              update(v.id, (x) => ({
+                ...x,
+                liked: !x.liked,
+                likes: x.likes + (x.liked ? -1 : 1),
+              }))
+            }
+            onComments={() => {
+              setOpenId(v.id);
+              setText('');
+            }}
+            onShare={() => share(v)}
+          />
+        ))}
+        {!list.length && (
+          <p className="pt-32 px-6 text-center text-slate-400">
+            {mode === 'following'
+              ? 'Follow people to see their posts here.'
+              : 'No videos here yet. Upload the first one!'}
+          </p>
+        )}
+      </div>
+
+      {mode === 'shop' && (
+        <div className="absolute inset-0 overflow-y-auto bg-slate-900 p-3 pt-16 text-[#1d1b22]">
+          <h2 className="text-xl font-extrabold mb-3">VidVibe Shop</h2>
+          <div className="grid grid-cols-2 gap-3">
+            {videos
+              .filter((v) => v.cat === 'Market')
+              .map((v) => (
+                <div
+                  key={v.id}
+                  className="rounded-2xl bg-slate-800 overflow-hidden border border-slate-700"
+                >
+                  {v.kind === 'image' ? (
+                    <img src={v.src} alt={v.caption} className="w-full h-40 object-cover" />
+                  ) : (
+                    <video
+                      src={v.src}
+                      controls
+                      playsInline
+                      preload="metadata"
+                      className="w-full h-40 object-cover bg-black"
+                    />
+                  )}
+                  <div className="p-2 text-sm">
+                    <p className="font-bold truncate">{v.creator}</p>
+                    {v.caption && <p className="break-words">{v.caption}</p>}
+                    {v.phone && <p className="text-amber-400 select-all">{v.phone}</p>}
+                  </div>
+                </div>
+              ))}
+          </div>
+          {!videos.some((v) => v.cat === 'Market') && (
+            <p className="pt-12 text-center text-slate-400 text-sm">
+              No shop listings yet.
+            </p>
+          )}
+        </div>
+      )}
+
+      {mode !== 'shop' && list.length > 1 && (
+        <div className="absolute left-2 top-1/2 -mt-12 z-10 flex flex-col gap-3">
+          {(
+            [
+              ['Previous post', -1, '▲'],
+              ['Next post', 1, '▼'],
+            ] as const
+          ).map(([label, step, icon]) => (
+            <button
+              key={label}
+              aria-label={label}
+              onClick={() =>
+                box.current?.scrollBy({
+                  top: step * box.current.clientHeight,
+                  behavior: 'smooth',
+                })
+              }
+              className="w-9 h-9 rounded-full glass text-white text-xs flex items-center justify-center"
+            >
+              {icon}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {query !== null && (
+        <div className="absolute inset-0 z-30 flex flex-col bg-slate-900 p-4 text-[#1d1b22]">
+          <div className="flex gap-2 items-center">
+            <input
+              autoFocus
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search creators or captions"
+              className="flex-1 min-w-0 rounded-full px-4 py-2 text-base"
+            />
+            <button aria-label="Close search" onClick={() => setQuery(null)} className="p-2">
+              <X />
+            </button>
+          </div>
+          <ul className="flex-1 overflow-y-auto mt-3">
+            {videos
+              .filter((v) =>
+                (v.creator + ' ' + (v.username || '') + ' ' + v.caption)
+                  .toLowerCase()
+                  .includes(q)
+              )
+              .map((v) => (
+                <li key={v.id}>
+                  <button
+                    className="w-full text-left py-3 border-b border-slate-700"
+                    onClick={() => {
+                      setQuery(null);
+                      setMode('foryou');
+                      window.requestAnimationFrame(() => {
+                        box.current
+                          ?.querySelector(`[data-id="${v.id}"]`)
+                          ?.scrollIntoView();
+                      });
+                    }}
+                  >
+                    <span className="block font-bold text-amber-400">{v.creator}</span>
+                    <span className="text-sm">{v.caption || 'No caption'}</span>
+                  </button>
+                </li>
+              ))}
+          </ul>
+        </div>
+      )}
+
+      {open && (
+        <div
+          className="absolute inset-0 z-20 flex flex-col justify-end bg-black/50"
+          onClick={() => setOpenId(null)}
+        >
+          <div
+            className="h-2/3 flex flex-col rounded-t-3xl bg-slate-900 text-[#1d1b22]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex justify-between items-center p-4 border-b border-slate-700">
+              <h2 className="font-bold">Comments ({open.comments.length})</h2>
+              <button aria-label="Close" onClick={() => setOpenId(null)}>
+                <X />
+              </button>
+            </div>
+            <ul className="flex-1 overflow-y-auto p-4 space-y-3">
+              {open.comments.map(([who, what], i) => (
+                <li key={i}>
+                  <p className="text-xs font-bold text-amber-500">{who}</p>
+                  <p className="text-sm break-words">{what}</p>
+                </li>
+              ))}
+              {!open.comments.length && (
+                <li className="text-slate-400 text-sm">Be the first to comment.</li>
+              )}
+            </ul>
+            <div className="flex gap-2 p-3">
+              <input
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) postComment();
+                }}
+                placeholder="Add a comment..."
+                className="flex-1 min-w-0 rounded-full px-4 py-2 text-base"
+              />
+              <button
+                aria-label="Send"
+                onClick={postComment}
+                className="p-3 rounded-full bg-emerald-800 text-white"
+              >
+                <Send size={18} />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

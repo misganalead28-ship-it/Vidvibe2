@@ -1,0 +1,451 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Home, Inbox, PlusSquare, Search, User, Users } from 'lucide-react';
+import * as cloud from './cloud';
+import { FeedView } from './components/FeedView';
+import { Chat, Friends, InboxView, Live, Profile, UserPage } from './components/SocialViews';
+import { SplashScreen } from './components/SplashScreen';
+import { UploadView } from './components/UploadView';
+import type { FeedPost, MessageDoc, PersonProfile, PostDoc, PublishPayload, SocialState } from './types';
+
+type TabKey = 'home' | 'friends' | 'upload' | 'inbox' | 'profile' | 'live';
+
+const Logo = () => (
+  <img
+    src="/assets/aistudio/Gemini_Generated_Image_1a2424d9204cf090_b3e23ea9.png"
+    alt="VidVibe logo"
+    width={34}
+    height={34}
+    className="w-8 h-8 object-contain shrink-0 drop-shadow-[0_1px_4px_rgba(0,0,0,0.45)]"
+  />
+);
+
+export default function App() {
+  const [tab, setTab] = useState<TabKey>('home');
+  const [feedMode, setFeedMode] = useState<'following' | 'foryou' | 'shop'>('foryou');
+  const [name, setName] = useState('Guest creator');
+  const [note, setNote] = useState('');
+  const [unauthorizedHost, setUnauthorizedHost] = useState<string | null>(null);
+  const toast = useCallback((m: string) => {
+    setNote(m);
+    const delay = m.length > 50 ? 6000 : 2800;
+    window.setTimeout(() => setNote((prev) => (prev === m ? '' : prev)), delay);
+  }, []);
+
+  useEffect(() => {
+    cloud.setErrorListener((msg, code) => {
+      if (code === 'auth/unauthorized-domain') {
+        setUnauthorizedHost(window.location.hostname);
+      } else {
+        toast(msg);
+      }
+    });
+    return () => cloud.setErrorListener(null);
+  }, [toast]);
+
+  const [social, setSocial] = useState<SocialState>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('vidvibe-social') || '') || { saved: [], follows: [] };
+    } catch {
+      return { saved: [], follows: [] };
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('vidvibe-social', JSON.stringify(social));
+    } catch {
+      // ignore storage errors
+    }
+  }, [social]);
+
+  const toggle = (key: 'saved' | 'follows', x: string) =>
+    setSocial((o) => ({
+      ...o,
+      [key]: o[key].includes(x) ? o[key].filter((y) => y !== x) : [...o[key], x],
+    }));
+
+  const [sending, setSending] = useState<number | null>(null);
+  useEffect(() => {
+    if (sending === null) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [sending !== null]);
+
+  const [query, setQuery] = useState<string | null>(() =>
+    new URLSearchParams(window.location.search).get('u')
+  );
+  const [isLive, setIsLive] = useState(false);
+  const [view, setView] = useState<string | null>(null);
+  const [chat, setChat] = useState<string | null>(null);
+  const [messages, setMessages] = useState<MessageDoc[]>([]);
+  const [me, setMe] = useState<cloud.User | null>(null);
+  const [posts, setPosts] = useState<PostDoc[]>([]);
+  const [people, setPeople] = useState<PersonProfile[]>([]);
+
+  useEffect(
+    () =>
+      cloud.watchUser((u) => {
+        setMe(u);
+        if (u) setName(u.displayName || 'User');
+      }),
+    []
+  );
+  useEffect(() => cloud.watchPosts(setPosts), []);
+  useEffect(() => {
+    if (!me) {
+      setPeople([]);
+      return;
+    }
+    return cloud.watchPeople(setPeople);
+  }, [me]);
+  useEffect(() => {
+    setMessages([]);
+    if (!me) return;
+    return cloud.watchMessages(me.uid, setMessages);
+  }, [me]);
+  useEffect(() => {
+    setView(null);
+    setChat(null);
+  }, [tab, query, me]);
+
+  const profile: Partial<PersonProfile> = people.find((p) => p.uid === me?.uid) || {};
+  const feed: FeedPost[] = posts.map((p) => {
+    const who: Partial<PersonProfile> = people.find((x) => x.uid === p.uid) || {};
+    const likedBy = p.likedBy || [];
+    const comments = (p.comments || []).map((c): [string, string] => [c.who, c.what]);
+    return {
+      ...p,
+      creator: who.name || p.creator || 'User',
+      photo: who.photo || p.photo,
+      username: who.username || p.username,
+      mine: !!me && p.uid === me.uid,
+      likedBy,
+      liked: !!me && likedBy.includes(me.uid),
+      likes: likedBy.length,
+      comments,
+    };
+  });
+
+  const follows = people.find((p) => p.uid === me?.uid)?.following || [];
+
+  const update = (id: string, fn: (v: FeedPost) => FeedPost) => {
+    const v = feed.find((x) => x.id === id);
+    if (!v) return;
+    if (!me) {
+      cloud.login();
+      return;
+    }
+    const next = fn(v);
+    if (next.liked !== v.liked) cloud.setLike(id, next.liked);
+    if (next.comments.length > v.comments.length) {
+      const latest = next.comments[next.comments.length - 1];
+      if (latest) cloud.addComment(id, latest[1]);
+    }
+  };
+
+  const add = (payload: PublishPayload) => {
+    setSending(0);
+    setTab('home');
+    cloud
+      .publish({ ...payload, profile }, setSending)
+      .then(() => toast('Posted!'))
+      .catch((e: { code?: string; message?: string }) =>
+        toast('Upload failed: ' + (e.code || e.message || 'Unknown error'))
+      )
+      .finally(() => setSending(null));
+  };
+
+  const inSubView = Boolean(me && (chat || view));
+  const onHomeFeed = tab === 'home' && !inSubView;
+  const isLightHeader = !onHomeFeed || feedMode === 'shop';
+
+  return (
+    <div id="r" lang="en" className="flex justify-center bg-black" style={{ height: '100dvh', minHeight: 560 }}>
+      <SplashScreen />
+      <div className="relative flex flex-col w-full max-w-md h-full bg-slate-900 text-white overflow-hidden">
+        <header
+          className={`flex items-center flex-nowrap gap-1.5 px-2.5 py-2.5 z-20 ${
+            onHomeFeed
+              ? `absolute top-0 inset-x-0 ${
+                  feedMode === 'shop'
+                    ? 'header-light bg-transparent'
+                    : 'bg-gradient-to-b from-black/55 via-black/20 to-transparent'
+                }`
+              : 'header-light relative'
+          }`}
+        >
+          <button
+            type="button"
+            aria-label="VidVibe Home"
+            onClick={() => {
+              setTab('home');
+              setFeedMode('foryou');
+              setQuery(null);
+              setView(null);
+              setChat(null);
+            }}
+            className="shrink-0 flex items-center"
+          >
+            <Logo />
+          </button>
+
+          {onHomeFeed ? (
+            <div className="flex items-center justify-center gap-1 flex-1 min-w-0 flex-nowrap">
+              {(
+                [
+                  ['following', 'Following'],
+                  ['foryou', 'For You'],
+                  ['shop', 'Shop'],
+                ] as const
+              ).map(([k, label]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setFeedMode(k)}
+                  className={`px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap shrink-0 transition ${
+                    feedMode === k
+                      ? 'bg-amber-500 text-slate-900 shadow-md'
+                      : feedMode === 'shop'
+                      ? 'bg-white/75 border border-[#d9d3c7]/80 text-[#1d1b22]'
+                      : 'text-white/95 drop-shadow-[0_1px_3px_rgba(0,0,0,0.8)] hover:bg-white/15'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <h1 className="text-lg font-extrabold tracking-tight whitespace-nowrap truncate">
+              VidVibe
+            </h1>
+          )}
+
+          <div className={`flex items-center gap-1.5 shrink-0 ${onHomeFeed ? '' : 'ml-auto'}`}>
+            <button
+              type="button"
+              aria-label="Search"
+              onClick={() => {
+                setTab('home');
+                setQuery('');
+              }}
+              className="w-8 h-8 rounded-full glass flex items-center justify-center shrink-0"
+            >
+              <Search size={16} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('live')}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold border whitespace-nowrap shrink-0 ${
+                isLive
+                  ? 'bg-red-600 border-red-600 text-white'
+                  : isLightHeader
+                  ? 'bg-white/80 border-[#d9d3c7] text-[#1d1b22]'
+                  : 'bg-black/25 border-white/30 text-white backdrop-blur-sm'
+              }`}
+            >
+              ● LIVE
+            </button>
+          </div>
+        </header>
+
+        {sending !== null && (
+          <div
+            role="status"
+            className={`bg-emerald-800 text-white text-center text-xs font-bold py-1 overflow-hidden ${
+              onHomeFeed ? 'absolute top-14 inset-x-3 z-20 rounded-full shadow-lg' : 'relative'
+            }`}
+          >
+            <div
+              className="absolute inset-y-0 left-0 bg-emerald-600 transition-all"
+              style={{ width: sending + '%' }}
+            />
+            <span className="relative">
+              {sending < 100 ? `Uploading ${sending}%. Keep the app open.` : 'Finishing...'}
+            </span>
+          </div>
+        )}
+
+        <main className="flex-1 min-h-0">
+          {me && chat ? (
+            <Chat
+              uid={chat}
+              me={me}
+              people={people}
+              messages={messages}
+              onBack={() => setChat(null)}
+            />
+          ) : me && view ? (
+            <UserPage
+              uid={view}
+              me={me}
+              people={people}
+              posts={posts}
+              onChat={() => setChat(view)}
+              onBack={() => setView(null)}
+            />
+          ) : (
+            <>
+              {tab === 'home' && (
+                <FeedView
+                  onProfile={(id) => (me ? setView(id) : cloud.login())}
+                  query={query}
+                  setQuery={setQuery}
+                  social={{ ...social, follows, me }}
+                  toggle={toggle}
+                  videos={feed}
+                  update={update}
+                  toast={toast}
+                  mode={feedMode}
+                  setMode={setFeedMode}
+                />
+              )}
+              {tab === 'inbox' && (
+                <InboxView
+                  messages={messages}
+                  onChat={setChat}
+                  me={me}
+                  posts={posts}
+                  people={people}
+                />
+              )}
+              {tab === 'friends' && (
+                <Friends people={people} me={me} follows={follows} />
+              )}
+              {tab === 'live' && <Live onState={setIsLive} />}
+              {tab === 'upload' && !me && (
+                <div className="p-6 text-center">
+                  <button
+                    onClick={cloud.login}
+                    className="px-6 py-3 rounded-full bg-amber-500 text-slate-900 font-bold"
+                  >
+                    Sign in with Google to post
+                  </button>
+                </div>
+              )}
+              {tab === 'upload' && me && sending !== null && (
+                <p className="p-6 text-center">Your post is still uploading.</p>
+              )}
+              {tab === 'upload' && me && sending === null && (
+                <UploadView onAdd={add} creator={name.trim() || 'Guest'} />
+              )}
+              {tab === 'profile' && (
+                <Profile
+                  social={{
+                    ...social,
+                    follows: people
+                      .filter((p) => follows.includes(p.uid))
+                      .map((p) => p.name || 'User'),
+                    me,
+                    profile,
+                    people,
+                  }}
+                  videos={feed}
+                  name={name}
+                  toast={toast}
+                />
+              )}
+            </>
+          )}
+        </main>
+
+        <nav className="grid grid-cols-5 items-end mx-3 mb-2 rounded-3xl shadow-2xl">
+          {(
+            [
+              ['home', 'Home', Home],
+              ['friends', 'Friends', Users],
+              ['upload', 'Upload', PlusSquare],
+              ['inbox', 'Inbox', Inbox],
+              ['profile', 'Profile', User],
+            ] as const
+          ).map(([key, label, Icon]) => (
+            <button
+              key={key}
+              aria-label={label}
+              onClick={() => {
+                setTab(key);
+                setView(null);
+                setChat(null);
+              }}
+              aria-current={tab === key ? 'page' : undefined}
+              className={`flex flex-col items-center py-2 text-xs font-bold ${
+                tab === key ? 'text-amber-500' : 'text-slate-400'
+              }`}
+            >
+              {key === 'upload' ? (
+                <span className="upload-btn">
+                  <Icon size={22} color="#fff" />
+                </span>
+              ) : (
+                <span
+                  className={`px-3 py-1 rounded-full ${
+                    tab === key ? 'bg-emerald-800 text-white' : ''
+                  }`}
+                >
+                  <Icon size={22} />
+                </span>
+              )}
+              {key !== 'upload' && label}
+            </button>
+          ))}
+        </nav>
+
+        {note && (
+          <div
+            role="status"
+            className="absolute bottom-20 left-1/2 -translate-x-1/2 z-30 max-w-[92%] text-center rounded-2xl bg-emerald-800 text-white px-4 py-2 text-sm shadow-lg"
+          >
+            {note}
+          </div>
+        )}
+
+        {unauthorizedHost && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Authorize domain for Google Sign-In"
+            className="absolute inset-0 z-40 flex items-center justify-center bg-black/60 p-5"
+            onClick={() => setUnauthorizedHost(null)}
+          >
+            <div
+              className="w-full max-w-sm rounded-3xl bg-white text-[#1d1b22] p-5 shadow-2xl space-y-3"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h2 className="text-lg font-extrabold">Authorize this domain</h2>
+              <p className="text-sm text-slate-600 leading-relaxed">
+                Google Sign-In is blocked because this domain is not listed under{' '}
+                <b>Authorized domains</b> in your Firebase project (
+                <b>Authentication → Settings → Authorized domains</b>).
+              </p>
+              <div className="rounded-xl bg-[#efebe4] px-3 py-2 text-xs font-mono break-all select-all">
+                {unauthorizedHost}
+              </div>
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(unauthorizedHost);
+                    toast('Domain copied');
+                  }}
+                  className="flex-1 py-2.5 rounded-2xl bg-amber-500 text-slate-900 font-bold text-sm"
+                >
+                  Copy domain
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUnauthorizedHost(null)}
+                  className="px-4 py-2.5 rounded-2xl bg-[#efebe4] text-[#1d1b22] font-bold text-sm"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

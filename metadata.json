@@ -1,0 +1,6 @@
+{
+  "name": "Aleta Tok (አለታ ቶክ)",
+  "description": "Hyper-local short-video community app for Aleta Wondo city with Amharic-friendly news, local market, and entertainment feeds.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
