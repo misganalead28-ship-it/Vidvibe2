@@ -26,6 +26,7 @@ function Action({ label, onClick, children, text }: ActionProps) {
 }
 
 interface SlideProps {
+  slotKey: string;
   near: boolean;
   onProfile: (uid: string) => void;
   onTag: (tag: string) => void;
@@ -41,6 +42,7 @@ interface SlideProps {
 }
 
 function Slide({
+  slotKey,
   near,
   onProfile,
   onTag,
@@ -125,6 +127,7 @@ function Slide({
   return (
     <section
       data-id={v.id}
+      data-slot={slotKey}
       className="relative w-full h-full snap-start bg-black overflow-hidden text-white"
     >
       {v.kind === 'image' ? (
@@ -314,10 +317,11 @@ export function FeedView({
   setMode,
 }: FeedProps) {
   const box = useRef<HTMLDivElement | null>(null);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const [activeSlot, setActiveSlot] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [text, setText] = useState('');
   const [ranked, setRanked] = useState<string[]>([]);
+  const [cycles, setCycles] = useState(2);
 
   const q = (query || '').trim().toLowerCase();
   const allIds = videos.map((v) => v.id).join();
@@ -338,24 +342,54 @@ export function FeedView({
 
   const open = videos.find((v) => v.id === openId);
   const ids = list.map((v) => v.id).join();
+  const initialCycles = list.length ? Math.max(2, Math.ceil(4 / list.length)) : 1;
+
+  const displayList: { v: FeedPost; slotKey: string }[] = [];
+  if (list.length) {
+    const totalCycles = Math.max(cycles, initialCycles);
+    for (let c = 0; c < totalCycles; c++) {
+      for (let i = 0; i < list.length; i++) {
+        const v = list[i];
+        displayList.push({ v, slotKey: `${v.id}__${c}__${i}` });
+      }
+    }
+  }
 
   useEffect(() => {
     const container = box.current;
-    if (!container) return;
-    container.scrollTop = 0;
+    if (container) container.scrollTop = 0;
+    setCycles(initialCycles);
+    setActiveSlot(list.length ? `${list[0].id}__0__0` : null);
+  }, [ids, mode]);
+
+  useEffect(() => {
+    const container = box.current;
+    if (!container || !displayList.length) return;
     const io = new IntersectionObserver(
       (entries) =>
         entries.forEach((e) => {
           if (e.isIntersecting) {
-            const id = (e.target as HTMLElement).dataset.id;
-            if (id) setActiveId(id);
+            const slot = (e.target as HTMLElement).dataset.slot;
+            if (slot) setActiveSlot(slot);
           }
         }),
       { root: container, threshold: 0.6 }
     );
-    container.querySelectorAll('section[data-id]').forEach((s) => io.observe(s));
+    container.querySelectorAll('section[data-slot]').forEach((s) => io.observe(s));
     return () => io.disconnect();
-  }, [ids]);
+  }, [displayList.length, ids, mode]);
+
+  const activeSlotIdx = Math.max(
+    0,
+    displayList.findIndex((x) => x.slotKey === activeSlot)
+  );
+
+  useEffect(() => {
+    if (!list.length) return;
+    if (activeSlotIdx >= displayList.length - 2) {
+      setCycles((c) => c + 1);
+    }
+  }, [activeSlotIdx, displayList.length, list.length]);
 
   const share = async (v: FeedPost) => {
     const msg = `${v.caption ? v.caption + ' ' : ''}(${v.creator}) - VidVibe`;
@@ -376,17 +410,13 @@ export function FeedView({
     setText('');
   };
 
-  const activeIdx = Math.max(
-    0,
-    list.findIndex((x) => String(x.id) === activeId)
-  );
-
   return (
     <div className="relative h-full">
       <div ref={box} className="h-full overflow-y-scroll snap-y snap-mandatory no-scrollbar">
-        {list.map((v, idx) => (
+        {displayList.map(({ v, slotKey }, idx) => (
           <Slide
-            key={v.id}
+            key={slotKey}
+            slotKey={slotKey}
             v={v}
             saved={social.saved.includes(v.id)}
             onSave={() => toggle('saved', v.id)}
@@ -396,10 +426,10 @@ export function FeedView({
               if (social.me) cloud.setFollow(v.uid, !social.follows.includes(v.uid));
               else cloud.login();
             }}
-            active={mode !== 'shop' && String(v.id) === activeId}
+            active={mode !== 'shop' && slotKey === activeSlot}
             onTag={setQuery}
             onProfile={onProfile}
-            near={Math.abs(idx - activeIdx) <= 1}
+            near={Math.abs(idx - activeSlotIdx) <= 1}
             onLike={() =>
               update(v.id, (x) => ({
                 ...x,
@@ -458,31 +488,6 @@ export function FeedView({
               No shop listings yet.
             </p>
           )}
-        </div>
-      )}
-
-      {mode !== 'shop' && list.length > 1 && (
-        <div className="absolute left-2 top-1/2 -mt-12 z-10 flex flex-col gap-3">
-          {(
-            [
-              ['Previous post', -1, '▲'],
-              ['Next post', 1, '▼'],
-            ] as const
-          ).map(([label, step, icon]) => (
-            <button
-              key={label}
-              aria-label={label}
-              onClick={() =>
-                box.current?.scrollBy({
-                  top: step * box.current.clientHeight,
-                  behavior: 'smooth',
-                })
-              }
-              className="w-9 h-9 rounded-full glass text-white text-xs flex items-center justify-center"
-            >
-              {icon}
-            </button>
-          ))}
         </div>
       )}
 
