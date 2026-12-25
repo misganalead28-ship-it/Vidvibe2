@@ -91,6 +91,7 @@ export default function App() {
     new URLSearchParams(window.location.search).get('live')
   );
   const [isLive, setIsLive] = useState(false);
+  const [splashDone, setSplashDone] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
   const [view, setView] = useState<string | null>(null);
   const [chat, setChat] = useState<string | null>(null);
@@ -224,7 +225,7 @@ export default function App() {
 
   return (
     <div id="r" lang="en" className="flex justify-center bg-black" style={{ height: '100dvh', minHeight: 560 }}>
-      <SplashScreen />
+      <SplashScreen onDone={() => setSplashDone(true)} />
       <div className="relative flex flex-col w-full max-w-md h-full bg-slate-900 text-white overflow-hidden">
         {!onLiveStudio && (
         <header
@@ -407,6 +408,7 @@ export default function App() {
                   toast={toast}
                   mode={feedMode}
                   setMode={setFeedMode}
+                  introActive={!splashDone}
                 />
               )}
               {tab === 'inbox' && (

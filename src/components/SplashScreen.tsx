@@ -1,22 +1,27 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 
 const LETTERS = ['V', 'i', 'd', 'V', 'i', 'b', 'e'];
 
-export function SplashScreen() {
+export function SplashScreen({ onDone }: { onDone?: () => void }) {
   const [fading, setFading] = useState(false);
   const [gone, setGone] = useState(false);
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
 
   useEffect(() => {
     const reduced =
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const endTimer = window.setTimeout(() => setFading(true), reduced ? 2500 : 8000);
+    const endTimer = window.setTimeout(() => setFading(true), reduced ? 2500 : 5400);
     return () => window.clearTimeout(endTimer);
   }, []);
 
   useEffect(() => {
     if (!fading) return;
-    const removeTimer = window.setTimeout(() => setGone(true), 600);
+    const removeTimer = window.setTimeout(() => {
+      setGone(true);
+      onDoneRef.current?.();
+    }, 600);
     return () => window.clearTimeout(removeTimer);
   }, [fading]);
 

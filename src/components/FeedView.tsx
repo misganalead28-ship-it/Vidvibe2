@@ -302,6 +302,7 @@ interface FeedProps {
   toast: (msg: string) => void;
   mode: 'following' | 'foryou' | 'shop';
   setMode: (mode: 'following' | 'foryou' | 'shop') => void;
+  introActive?: boolean;
 }
 
 export function FeedView({
@@ -315,6 +316,7 @@ export function FeedView({
   toast,
   mode,
   setMode,
+  introActive = false,
 }: FeedProps) {
   const box = useRef<HTMLDivElement | null>(null);
   const [activeSlot, setActiveSlot] = useState<string | null>(null);
@@ -426,7 +428,7 @@ export function FeedView({
               if (social.me) cloud.setFollow(v.uid, !social.follows.includes(v.uid));
               else cloud.login();
             }}
-            active={mode !== 'shop' && slotKey === activeSlot}
+            active={!introActive && mode !== 'shop' && slotKey === activeSlot}
             onTag={setQuery}
             onProfile={onProfile}
             near={Math.abs(idx - activeSlotIdx) <= 1}
