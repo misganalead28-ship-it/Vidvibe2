@@ -97,7 +97,26 @@ export default function App() {
   const [messages, setMessages] = useState<MessageDoc[]>([]);
   const [liveRooms, setLiveRooms] = useState<LiveRoomDoc[]>([]);
   const [liveDenied, setLiveDenied] = useState(false);
-  const [dismissedInviteIds, setDismissedInviteIds] = useState<string[]>([]);
+  const [dismissedInviteIds, setDismissedInviteIds] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('vidvibe-dismissed-invites') || '[]');
+    } catch {
+      return [];
+    }
+  });
+  const dismissInvite = (roomId: string) => {
+    setDismissedInviteIds((prev) => {
+      if (prev.includes(roomId)) return prev;
+      const next = [...prev, roomId].slice(-50);
+      try {
+        localStorage.setItem('vidvibe-dismissed-invites', JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+    cloud.dismissLiveInvite(roomId);
+  };
   const [me, setMe] = useState<cloud.User | null>(null);
   const [posts, setPosts] = useState<PostDoc[]>([]);
   const [people, setPeople] = useState<PersonProfile[]>([]);
@@ -192,13 +211,16 @@ export default function App() {
   const onLiveStudio = tab === 'live' && !inSubView;
   const isLightHeader = !onHomeFeed || feedMode === 'shop';
   const invitedRooms = me
-    ? liveRooms.filter((r) => (r.invitedUids || []).includes(me.uid))
+    ? liveRooms.filter(
+        (r) =>
+          (r.invitedUids || []).includes(me.uid) &&
+          !dismissedInviteIds.includes(r.id) &&
+          !(r.guests || []).some((g) => g.uid === me.uid)
+      )
     : [];
   const liveInviteCount = invitedRooms.length;
   const pendingInviteBanner =
-    !isLive
-      ? invitedRooms.find((r) => !dismissedInviteIds.includes(r.id)) || null
-      : null;
+    !isLive && !onLiveStudio ? invitedRooms[0] || null : null;
 
   return (
     <div id="r" lang="en" className="flex justify-center bg-black" style={{ height: '100dvh', minHeight: 560 }}>
@@ -327,6 +349,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
+                dismissInvite(pendingInviteBanner.id);
                 setJoinLiveId(pendingInviteBanner.id);
                 setTab('live');
                 setChat(null);
@@ -339,9 +362,7 @@ export default function App() {
             <button
               type="button"
               aria-label="Dismiss invitation"
-              onClick={() =>
-                setDismissedInviteIds((prev) => [...prev, pendingInviteBanner.id])
-              }
+              onClick={() => dismissInvite(pendingInviteBanner.id)}
               className="text-white/70 hover:text-white text-sm px-1 shrink-0"
             >
               ✕
@@ -396,7 +417,10 @@ export default function App() {
                   posts={posts}
                   people={people}
                   liveRooms={liveRooms}
+                  dismissedInviteIds={dismissedInviteIds}
+                  onDismissLiveInvite={dismissInvite}
                   onJoinLive={(roomId) => {
+                    dismissInvite(roomId);
                     setJoinLiveId(roomId);
                     setTab('live');
                   }}
@@ -413,6 +437,8 @@ export default function App() {
                   follows={follows}
                   rooms={liveRooms}
                   rulesBlocked={liveDenied}
+                  dismissedInviteIds={dismissedInviteIds}
+                  onDismissInvite={dismissInvite}
                   initialRoomId={joinLiveId}
                   onClearInitialRoom={() => setJoinLiveId(null)}
                   onClose={() => setTab('home')}

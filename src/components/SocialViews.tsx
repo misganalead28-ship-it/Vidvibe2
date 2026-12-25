@@ -540,7 +540,9 @@ interface InboxViewProps {
   posts: PostDoc[];
   people: PersonProfile[];
   liveRooms: LiveRoomDoc[];
+  dismissedInviteIds?: string[];
   onJoinLive: (roomId: string) => void;
+  onDismissLiveInvite?: (roomId: string) => void;
 }
 
 export function InboxView({
@@ -550,7 +552,9 @@ export function InboxView({
   posts,
   people,
   liveRooms,
+  dismissedInviteIds = [],
   onJoinLive,
+  onDismissLiveInvite,
 }: InboxViewProps) {
   if (!me) {
     return (
@@ -566,7 +570,9 @@ export function InboxView({
   }
   const nameOf = (id: string) => people.find((p) => p.uid === id)?.name || 'Someone';
   const mine = posts.filter((p) => p.uid === me.uid);
-  const invitedRooms = liveRooms.filter((r) => (r.invitedUids || []).includes(me.uid));
+  const invitedRooms = liveRooms.filter(
+    (r) => (r.invitedUids || []).includes(me.uid) && !dismissedInviteIds.includes(r.id)
+  );
   const items: [string, string, string][] = [
     ...people
       .filter((p) => (p.following || []).includes(me.uid))
@@ -622,6 +628,16 @@ export function InboxView({
           >
             Join
           </button>
+          {onDismissLiveInvite && (
+            <button
+              type="button"
+              aria-label="Dismiss invitation"
+              onClick={() => onDismissLiveInvite(r.id)}
+              className="text-slate-400 hover:text-white text-xs px-1 shrink-0"
+            >
+              ✕
+            </button>
+          )}
         </div>
       ))}
       {latestThreads.map(([id, m]) => (

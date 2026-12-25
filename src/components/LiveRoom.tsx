@@ -17,6 +17,7 @@ import {
   Users,
   Video,
   VideoOff,
+  Volume2,
   Wand2,
   X,
 } from 'lucide-react';
@@ -41,7 +42,10 @@ const RTC_CONFIG: RTCConfiguration = {
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
+    { urls: 'stun:stun3.l.google.com:19302' },
   ],
+  iceCandidatePoolSize: 4,
 };
 
 function VideoTile({
@@ -72,23 +76,59 @@ function VideoTile({
   mirror?: boolean;
 }) {
   const ref = useRef<HTMLVideoElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [needsTapSound, setNeedsTapSound] = useState(false);
+
+  const hasLiveVideo =
+    !!stream && stream.getVideoTracks().some((t) => t.readyState === 'live' && t.enabled);
+  const hasLiveAudio =
+    !!stream && stream.getAudioTracks().some((t) => t.readyState === 'live');
 
   useEffect(() => {
     const el = ref.current;
-    if (!el) return;
-    if (el.srcObject !== stream) el.srcObject = stream;
-    if (stream) el.play().catch(() => {});
-  }, [stream]);
+    if (el) {
+      if (el.srcObject !== stream) el.srcObject = stream;
+      el.muted = true; // Keep video muted if separate audio element drives sound for remote peers
+      if (stream) {
+        el.play().catch(() => {});
+      }
+    }
+    const ael = audioRef.current;
+    if (ael && !muted && !isSelf) {
+      if (ael.srcObject !== stream) ael.srcObject = stream;
+      ael.muted = false;
+      ael.volume = 1;
+      if (stream && hasLiveAudio) {
+        ael
+          .play()
+          .then(() => setNeedsTapSound(false))
+          .catch(() => setNeedsTapSound(true));
+      }
+    }
+  }, [stream, muted, isSelf, hasLiveAudio]);
+
+  const enableSound = () => {
+    const ael = audioRef.current;
+    if (!ael) return;
+    ael.muted = false;
+    ael.volume = 1;
+    ael
+      .play()
+      .then(() => setNeedsTapSound(false))
+      .catch(() => {});
+  };
 
   return (
     <div className="relative w-full h-full bg-[#121216] overflow-hidden rounded-2xl border border-white/10 flex items-center justify-center">
-      {stream && !camOff ? (
+      {!isSelf && !muted && <audio ref={audioRef} autoPlay playsInline />}
+
+      {stream && !camOff && hasLiveVideo ? (
         <>
           <video
             ref={ref}
             autoPlay
             playsInline
-            muted={muted}
+            muted
             style={{ filter: videoFilter || 'none' }}
             className={`w-full h-full object-cover ${isSelf && mirror !== false ? 'scale-x-[-1]' : ''}`}
           />
@@ -124,9 +164,19 @@ function VideoTile({
             </div>
           )}
           <span className="text-xs text-white/60">
-            {camOff ? 'Camera off' : isSelf ? 'Connecting...' : 'Waiting for video'}
+            {camOff ? 'Camera off' : isSelf ? 'Connecting...' : hasLiveAudio ? 'Audio connected' : 'Waiting for video'}
           </span>
         </div>
+      )}
+
+      {needsTapSound && !isSelf && !muted && (
+        <button
+          type="button"
+          onClick={enableSound}
+          className="absolute top-2 right-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500 text-slate-900 text-[10px] font-extrabold shadow-lg z-10"
+        >
+          <Volume2 size={12} /> Tap for sound
+        </button>
       )}
 
       <div className="absolute left-2 bottom-2 flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/55 backdrop-blur-sm text-white text-[11px] font-semibold max-w-[85%]">
@@ -145,6 +195,8 @@ interface LiveRoomProps {
   follows: string[];
   rooms: LiveRoomDoc[];
   rulesBlocked?: boolean;
+  dismissedInviteIds?: string[];
+  onDismissInvite?: (roomId: string) => void;
   initialRoomId: string | null;
   onClearInitialRoom: () => void;
   onClose?: () => void;
@@ -166,6 +218,8 @@ export function LiveRoom({
   follows,
   rooms,
   rulesBlocked = false,
+  dismissedInviteIds = [],
+  onDismissInvite,
   initialRoomId,
   onClearInitialRoom,
   onClose,
@@ -196,11 +250,16 @@ export function LiveRoom({
   const localStreamRef = useRef<MediaStream | null>(null);
   const lobbyPreviewRef = useRef<HTMLVideoElement | null>(null);
   const peersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const remoteMediaRef = useRef<Map<string, MediaStream>>(new Map());
+  const makingOfferRef = useRef<Map<string, boolean>>(new Map());
+  const ignoreOfferRef = useRef<Map<string, boolean>>(new Map());
   const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const seenSignalsRef = useRef<Set<string>>(new Set());
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const prevOnStageRef = useRef(false);
   const micOnRef = useRef(true);
+  const onStageRef = useRef(false);
+  const activeRoomIdRef = useRef<string | null>(null);
 
   const room = useMemo(
     () => rooms.find((r) => r.id === activeRoomId) || null,
@@ -215,9 +274,25 @@ export function LiveRoom({
   const hasRequestedGuest =
     !!room && (room.guestRequests || []).some((g) => g.uid === myUid);
 
+  useEffect(() => {
+    onStageRef.current = onStage;
+  }, [onStage]);
+
+  useEffect(() => {
+    activeRoomIdRef.current = activeRoomId;
+  }, [activeRoomId]);
+
   const invitedRooms = useMemo(
-    () => (myUid ? rooms.filter((r) => (r.invitedUids || []).includes(myUid)) : []),
-    [rooms, myUid]
+    () =>
+      myUid
+        ? rooms.filter(
+            (r) =>
+              (r.invitedUids || []).includes(myUid) &&
+              !dismissedInviteIds.includes(r.id) &&
+              !(r.guests || []).some((g) => g.uid === myUid)
+          )
+        : [],
+    [rooms, myUid, dismissedInviteIds]
   );
 
   useEffect(() => {
@@ -240,6 +315,9 @@ export function LiveRoom({
       }
     });
     peersRef.current.clear();
+    remoteMediaRef.current.clear();
+    makingOfferRef.current.clear();
+    ignoreOfferRef.current.clear();
     pendingIceRef.current.clear();
     seenSignalsRef.current.clear();
     setRemoteStreams({});
@@ -260,7 +338,11 @@ export function LiveRoom({
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: mode },
-          audio: true,
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
         });
         stream.getAudioTracks().forEach((t) => {
           t.enabled = micOnRef.current;
@@ -316,6 +398,7 @@ export function LiveRoom({
     if (target) {
       const invited = (target.invitedUids || []).includes(me.uid);
       setActiveRoomId(target.id);
+      onDismissInvite?.(target.id);
       cloud.joinLiveRoomViewer(target.id);
       if (invited && !(target.guests || []).some((g) => g.uid === me.uid)) {
         cloud.joinGuestSeatDirect(target.id, profile).then((res) => {
@@ -325,7 +408,7 @@ export function LiveRoom({
       }
       onClearInitialRoom();
     }
-  }, [initialRoomId, me, rooms, onClearInitialRoom, profile, toast]);
+  }, [initialRoomId, me, rooms, onClearInitialRoom, onDismissInvite, profile, toast]);
 
   // Acquire or release local media when stage status changes inside an active room
   useEffect(() => {
@@ -379,6 +462,56 @@ export function LiveRoom({
     };
   }, [closeAllPeers, stopLocalMedia]);
 
+  const attachLocalTracks = useCallback((pc: RTCPeerConnection, stream: MediaStream) => {
+    let changed = false;
+    stream.getTracks().forEach((track) => {
+      const transceivers = pc.getTransceivers();
+      const matchingTransceiver = transceivers.find(
+        (t) =>
+          t.sender.track?.kind === track.kind ||
+          t.receiver.track?.kind === track.kind
+      );
+      if (matchingTransceiver) {
+        if (matchingTransceiver.sender.track?.id !== track.id) {
+          matchingTransceiver.sender.replaceTrack(track).catch(() => {});
+        }
+        if (
+          matchingTransceiver.direction === 'recvonly' ||
+          matchingTransceiver.direction === 'inactive'
+        ) {
+          matchingTransceiver.direction = 'sendrecv';
+          changed = true;
+        }
+      } else {
+        pc.addTrack(track, stream);
+        changed = true;
+      }
+    });
+    return changed;
+  }, []);
+
+  const sendOffer = useCallback(
+    async (roomId: string, remoteUid: string, pc: RTCPeerConnection) => {
+      if (makingOfferRef.current.get(remoteUid)) return;
+      if (pc.signalingState !== 'stable') return;
+      try {
+        makingOfferRef.current.set(remoteUid, true);
+        if (onStageRef.current && localStreamRef.current) {
+          attachLocalTracks(pc, localStreamRef.current);
+        }
+        await pc.setLocalDescription();
+        if (pc.localDescription) {
+          await cloud.sendLiveSignal(roomId, remoteUid, 'offer', pc.localDescription);
+        }
+      } catch {
+        // ignore transient negotiation errors
+      } finally {
+        makingOfferRef.current.set(remoteUid, false);
+      }
+    },
+    [attachLocalTracks]
+  );
+
   const getOrCreatePeer = useCallback(
     (roomId: string, remoteUid: string): RTCPeerConnection => {
       const existing = peersRef.current.get(remoteUid);
@@ -386,18 +519,38 @@ export function LiveRoom({
 
       const pc = new RTCPeerConnection(RTC_CONFIG);
 
-      if (localStreamRef.current) {
-        localStreamRef.current.getTracks().forEach((track) => {
-          pc.addTrack(track, localStreamRef.current!);
-        });
+      if (onStageRef.current && localStreamRef.current) {
+        attachLocalTracks(pc, localStreamRef.current);
       }
 
+      const publishRemoteStream = (peerStream: MediaStream) => {
+        setRemoteStreams((prev) => ({
+          ...prev,
+          [remoteUid]: new MediaStream(peerStream.getTracks()),
+        }));
+      };
+
       pc.ontrack = (ev) => {
-        const stream = ev.streams[0];
-        if (!stream) return;
-        setRemoteStreams((prev) =>
-          prev[remoteUid]?.id === stream.id ? prev : { ...prev, [remoteUid]: stream }
-        );
+        let peerStream = remoteMediaRef.current.get(remoteUid);
+        if (!peerStream) {
+          peerStream = new MediaStream();
+          remoteMediaRef.current.set(remoteUid, peerStream);
+        }
+        const incoming = ev.track;
+        peerStream.getTracks().forEach((existingTrack) => {
+          if (
+            existingTrack.kind === incoming.kind &&
+            existingTrack.id !== incoming.id
+          ) {
+            peerStream!.removeTrack(existingTrack);
+          }
+        });
+        if (!peerStream.getTracks().some((t) => t.id === incoming.id)) {
+          peerStream.addTrack(incoming);
+        }
+        publishRemoteStream(peerStream);
+        incoming.onunmute = () => publishRemoteStream(peerStream!);
+        incoming.onended = () => publishRemoteStream(peerStream!);
       };
 
       pc.onicecandidate = (ev) => {
@@ -406,9 +559,18 @@ export function LiveRoom({
         }
       };
 
+      pc.onnegotiationneeded = () => {
+        const curRoom = activeRoomIdRef.current || roomId;
+        if (!curRoom) return;
+        sendOffer(curRoom, remoteUid, pc);
+      };
+
       pc.onconnectionstatechange = () => {
         if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
           peersRef.current.delete(remoteUid);
+          remoteMediaRef.current.delete(remoteUid);
+          makingOfferRef.current.delete(remoteUid);
+          ignoreOfferRef.current.delete(remoteUid);
           setRemoteStreams((prev) => {
             if (!(remoteUid in prev)) return prev;
             const copy = { ...prev };
@@ -421,23 +583,21 @@ export function LiveRoom({
       peersRef.current.set(remoteUid, pc);
       return pc;
     },
-    []
+    [attachLocalTracks, sendOffer]
   );
 
-  // Sync tracks into existing peer connections when local stream becomes available
+  // Sync tracks & renegotiate whenever localStream becomes available or user steps on stage
   useEffect(() => {
-    if (!localStream) return;
-    peersRef.current.forEach((pc) => {
-      const senders = pc.getSenders();
-      localStream.getTracks().forEach((track) => {
-        const existing = senders.find((s) => s.track?.kind === track.kind);
-        if (existing) existing.replaceTrack(track).catch(() => {});
-        else pc.addTrack(track, localStream);
-      });
+    if (!localStream || !onStage || !activeRoomId) return;
+    peersRef.current.forEach((pc, remoteUid) => {
+      const changed = attachLocalTracks(pc, localStream);
+      if (changed && pc.signalingState === 'stable') {
+        sendOffer(activeRoomId, remoteUid, pc);
+      }
     });
-  }, [localStream]);
+  }, [localStream, onStage, activeRoomId, attachLocalTracks, sendOffer]);
 
-  // Listen to WebRTC signaling messages for me in this room
+  // Listen to WebRTC signaling messages using Perfect Negotiation so audio & video never drop on renegotiation
   useEffect(() => {
     if (!activeRoomId || !myUid) return;
     return cloud.watchLiveSignals(activeRoomId, myUid, async (sig: LiveSignalDoc) => {
@@ -446,17 +606,29 @@ export function LiveRoom({
       try {
         const data = JSON.parse(sig.payload);
         const pc = getOrCreatePeer(activeRoomId, sig.from);
+        const polite = myUid > sig.from;
 
         if (sig.type === 'offer') {
+          const offerCollision =
+            Boolean(makingOfferRef.current.get(sig.from)) ||
+            pc.signalingState !== 'stable';
+          const ignoreOffer = !polite && offerCollision;
+          ignoreOfferRef.current.set(sig.from, ignoreOffer);
+          if (ignoreOffer) return;
+
           await pc.setRemoteDescription(new RTCSessionDescription(data));
           const queued = pendingIceRef.current.get(sig.from) || [];
           pendingIceRef.current.delete(sig.from);
           for (const c of queued) {
             await pc.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
           }
-          const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
-          await cloud.sendLiveSignal(activeRoomId, sig.from, 'answer', answer);
+          if (onStageRef.current && localStreamRef.current) {
+            attachLocalTracks(pc, localStreamRef.current);
+          }
+          await pc.setLocalDescription();
+          if (pc.localDescription) {
+            await cloud.sendLiveSignal(activeRoomId, sig.from, 'answer', pc.localDescription);
+          }
         } else if (sig.type === 'answer') {
           if (pc.signalingState === 'have-local-offer') {
             await pc.setRemoteDescription(new RTCSessionDescription(data));
@@ -467,21 +639,27 @@ export function LiveRoom({
             }
           }
         } else if (sig.type === 'ice') {
-          if (pc.remoteDescription) {
-            await pc.addIceCandidate(new RTCIceCandidate(data)).catch(() => {});
-          } else {
-            const list = pendingIceRef.current.get(sig.from) || [];
-            list.push(data);
-            pendingIceRef.current.set(sig.from, list);
+          try {
+            if (pc.remoteDescription) {
+              await pc.addIceCandidate(new RTCIceCandidate(data));
+            } else {
+              const list = pendingIceRef.current.get(sig.from) || [];
+              list.push(data);
+              pendingIceRef.current.set(sig.from, list);
+            }
+          } catch {
+            if (!ignoreOfferRef.current.get(sig.from)) {
+              // ignore stale candidate
+            }
           }
         }
       } catch {
         // ignore stale signaling errors
       }
     });
-  }, [activeRoomId, myUid, getOrCreatePeer]);
+  }, [activeRoomId, myUid, getOrCreatePeer, attachLocalTracks]);
 
-  // Initiate WebRTC offers cleanly (stage peers use UID ordering; stage offers to viewers)
+  // Initiate WebRTC offers cleanly (stage peers connect bidirectionally; stage offers to viewers)
   useEffect(() => {
     if (!activeRoomId || !room || !myUid) return;
     const stageUids = [room.hostUid, ...(room.guests || []).map((g) => g.uid)];
@@ -500,6 +678,9 @@ export function LiveRoom({
           // ignore
         }
         peersRef.current.delete(uid);
+        remoteMediaRef.current.delete(uid);
+        makingOfferRef.current.delete(uid);
+        ignoreOfferRef.current.delete(uid);
         setRemoteStreams((prev) => {
           if (!(uid in prev)) return prev;
           const copy = { ...prev };
@@ -511,28 +692,28 @@ export function LiveRoom({
 
     if (!onStage) return;
 
-    const createOfferTo = async (remoteUid: string) => {
-      if (peersRef.current.has(remoteUid)) return;
-      const pc = getOrCreatePeer(activeRoomId, remoteUid);
-      try {
-        const offer = await pc.createOffer({
-          offerToReceiveAudio: true,
-          offerToReceiveVideo: true,
-        });
-        await pc.setLocalDescription(offer);
-        await cloud.sendLiveSignal(activeRoomId, remoteUid, 'offer', offer);
-      } catch {
-        peersRef.current.delete(remoteUid);
-      }
-    };
-
     stageUids.forEach((uid) => {
-      if (uid !== myUid && myUid < uid) createOfferTo(uid);
+      if (uid === myUid) return;
+      const alreadyExists = peersRef.current.has(uid);
+      const pc = getOrCreatePeer(activeRoomId, uid);
+      if (localStreamRef.current) {
+        const changed = attachLocalTracks(pc, localStreamRef.current);
+        if (changed && pc.signalingState === 'stable') {
+          sendOffer(activeRoomId, uid, pc);
+          return;
+        }
+      }
+      if (!alreadyExists && myUid < uid) {
+        sendOffer(activeRoomId, uid, pc);
+      }
     });
     viewerOnlyUids.forEach((uid) => {
-      createOfferTo(uid);
+      if (!peersRef.current.has(uid)) {
+        const pc = getOrCreatePeer(activeRoomId, uid);
+        sendOffer(activeRoomId, uid, pc);
+      }
     });
-  }, [activeRoomId, room, myUid, onStage, getOrCreatePeer]);
+  }, [activeRoomId, room, myUid, onStage, getOrCreatePeer, attachLocalTracks, sendOffer]);
 
   const handleGoLive = async () => {
     if (!me) {
@@ -802,11 +983,24 @@ export function LiveRoom({
                 </div>
                 <button
                   type="button"
-                  onClick={() => handleJoinRoom(r, true)}
+                  onClick={() => {
+                    onDismissInvite?.(r.id);
+                    handleJoinRoom(r, true);
+                  }}
                   className="px-3 py-1 rounded-full bg-amber-500 text-slate-900 text-xs font-extrabold shrink-0"
                 >
                   Join
                 </button>
+                {onDismissInvite && (
+                  <button
+                    type="button"
+                    aria-label="Dismiss invitation"
+                    onClick={() => onDismissInvite(r.id)}
+                    className="text-white/70 hover:text-white text-xs px-1 shrink-0"
+                  >
+                    ✕
+                  </button>
+                )}
               </div>
             ))}
           </div>
