@@ -229,7 +229,7 @@ export default function App() {
       <div className="relative flex flex-col w-full max-w-md h-full bg-slate-900 text-white overflow-hidden">
         {!onLiveStudio && (
         <header
-          className={`flex items-center flex-nowrap gap-1.5 px-2.5 py-2.5 z-20 ${
+          className={`flex items-center flex-nowrap gap-1.5 px-2.5 py-2.5 z-30 ${
             onHomeFeed
               ? `absolute top-0 inset-x-0 ${
                   feedMode === 'shop'
@@ -337,7 +337,7 @@ export default function App() {
         )}
 
         {pendingInviteBanner && (
-          <div className="absolute top-14 inset-x-3 z-30 flex items-center gap-2.5 p-2.5 rounded-2xl bg-[#1d1b22]/90 backdrop-blur-md border border-amber-400/70 text-white shadow-2xl">
+          <div className="absolute top-14 inset-x-3 z-40 flex items-center gap-2.5 p-2.5 rounded-2xl bg-[#1d1b22]/90 backdrop-blur-md border border-amber-400/70 text-white shadow-2xl">
             <span className="w-2.5 h-2.5 rounded-full bg-[#ff2d55] animate-pulse shrink-0" />
             <div className="flex-1 min-w-0">
               <p className="text-[10px] font-extrabold text-amber-400 uppercase">
@@ -485,7 +485,7 @@ export default function App() {
         {!(onLiveStudio && isLive) && (
         <nav
           className={`grid grid-cols-5 items-end mx-3 mb-2 rounded-3xl shadow-2xl ${
-            onLiveStudio ? 'nav-glass absolute bottom-0 inset-x-0 z-20' : ''
+            onLiveStudio ? 'nav-glass absolute bottom-0 inset-x-0 z-30' : 'relative z-30'
           }`}
         >
           {(
@@ -508,6 +508,9 @@ export default function App() {
                   }
                   setStudioOpen(true);
                   return;
+                }
+                if (key === 'home' && tab === 'home' && feedMode === 'shop') {
+                  setFeedMode('foryou');
                 }
                 setTab(key);
                 setView(null);
@@ -566,7 +569,7 @@ export default function App() {
         {note && (
           <div
             role="status"
-            className="absolute bottom-20 left-1/2 -translate-x-1/2 z-30 max-w-[92%] text-center rounded-2xl bg-emerald-800 text-white px-4 py-2 text-sm shadow-lg"
+            className="absolute bottom-20 left-1/2 -translate-x-1/2 z-40 max-w-[92%] text-center rounded-2xl bg-emerald-800 text-white px-4 py-2 text-sm shadow-lg"
           >
             {note}
           </div>
@@ -577,7 +580,7 @@ export default function App() {
             role="dialog"
             aria-modal="true"
             aria-label="Authorize domain for Google Sign-In"
-            className="absolute inset-0 z-40 flex items-center justify-center bg-black/60 p-5"
+            className="absolute inset-0 z-50 flex items-center justify-center bg-black/60 p-5"
             onClick={() => setUnauthorizedHost(null)}
           >
             <div

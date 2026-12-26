@@ -1,24 +1,26 @@
 import { useEffect, useState, type InputHTMLAttributes } from 'react';
-import { Plus, Search, Store, X } from 'lucide-react';
+import { ArrowLeft, Plus, Search, Store, X } from 'lucide-react';
 import * as cloud from '../cloud';
 import type {
   ListingDoc,
   ListingType,
+  MarketCategory,
   NewListingInput,
   OrderDoc,
   OrderStatus,
 } from '../types';
 import birrPatternBg from '../assets/images/birr_pattern_bg_1798285858553.jpg';
 import shopHeaderImg from '../assets/images/aleta_shop_header_1798285859152.jpg';
-import coffeeImg from '../assets/images/cat_coffee_sidama_1798275124534.jpg';
-import produceImg from '../assets/images/cat_fresh_produce_1798275126936.jpg';
-import groceryImg from '../assets/images/cat_groceries_staples_1798275127362.jpg';
-import electronicsImg from '../assets/images/cat_electronics_home_1798275127656.jpg';
-import fashionImg from '../assets/images/cat_fashion_textiles_1798275126741.jpg';
+import houseSaleImg from '../assets/images/aw_house_sale_1798291327231.jpg';
+import carSaleImg from '../assets/images/aw_car_sale_1798291326880.jpg';
+import usedGoodsImg from '../assets/images/aw_used_goods_1798291326044.jpg';
+import houseRentImg from '../assets/images/aw_house_rent_1798291326838.jpg';
+import usedElectronicsImg from '../assets/images/aw_used_electronics_1798291328679.jpg';
+import rentCottageImg from '../assets/images/aw_rent_cottage_1798291329214.jpg';
 
 const RATE = 0.05;
 const SAMPLE_UID_PREFIX = 'sample-';
-const SAMPLE_DEALS_KEY = 'vidvibe-aw-sample-deals';
+const SAMPLE_DEALS_KEY = 'vidvibe-aw-sample-deals-v2';
 
 const field = 'aw-input w-full rounded-xl p-3 text-base';
 const goldBtn = 'aw-btn-gold px-4 py-2.5 rounded-xl text-sm font-bold whitespace-nowrap';
@@ -32,77 +34,141 @@ const STATUS: Record<OrderStatus, string> = {
   cancelled: 'ተሰርዟል',
 };
 
+const CATEGORY_OPTIONS: [MarketCategory, string][] = [
+  ['house_sale', 'የቤት ሽያጭ'],
+  ['car_sale', 'የመኪና ሽያጭ'],
+  ['used_goods', 'ያገለገሉ ዕቃዎች'],
+  ['house_rent', 'የቤት ኪራይ'],
+];
+
+const CATEGORY_LABEL: Record<MarketCategory, string> = {
+  house_sale: 'የቤት ሽያጭ',
+  car_sale: 'የመኪና ሽያጭ',
+  used_goods: 'ያገለገሉ ዕቃዎች',
+  house_rent: 'የቤት ኪራይ',
+};
+
 const isPhone = (s: string) => /^\+?[\d\s-]{9,}$/.test(s);
 const sum = (list: OrderDoc[]) => list.reduce((n, o) => n + (o.fee || 0), 0).toFixed(2);
 const formatBirr = (n: number) => n.toLocaleString('en-US');
 
 const SAMPLE_LISTINGS: (ListingDoc & { sample: true })[] = [
   {
-    id: 'sample-sell-coffee',
-    uid: `${SAMPLE_UID_PREFIX}seller-1`,
+    id: 'sample-house-sale-1',
+    uid: `${SAMPLE_UID_PREFIX}seller-house`,
     sellerName: 'ታምራት ቦጋለ',
     type: 'sell',
-    title: 'የሲዳማ ቡና (1ኛ ደረጃ እጥብ)',
-    price: 480,
+    category: 'house_sale',
+    title: 'ባለ 3 መኝታ ዘመናዊ ቪላ ቤት',
+    price: 8500000,
     area: 'ቦኩሌ ቀበሌ',
-    desc: 'ከራሳችን ማሳ የተሰበሰበ ትኩስ ንጹህ የሲዳማ ቡና፣ በኪሎ ይሸጣል።',
-    photo: coffeeImg,
+    desc: 'ሙሉ ግቢ፣ ካርታ ያለው፣ ለመኖሪያ እና ለኢንቨስትመንት ምቹ የሆነ ዘመናዊ ቤት።',
+    photo: houseSaleImg,
+    status: 'approved',
+    created: 1700000008000,
+    sample: true,
+  },
+  {
+    id: 'sample-car-sale-1',
+    uid: `${SAMPLE_UID_PREFIX}seller-car`,
+    sellerName: 'ዳንኤል ገብሬ',
+    type: 'sell',
+    category: 'car_sale',
+    title: 'ቶዮታ RAV4 (በጥሩ ሁኔታ)',
+    price: 4900000,
+    area: 'መሀል ከተማ',
+    desc: 'ንጹህ የቤት መኪና፣ ያለምንም አደጋ፣ ሰርቪስ የተደረገ፣ ለሽያጭ ዝግጁ።',
+    photo: carSaleImg,
+    status: 'approved',
+    created: 1700000007000,
+    sample: true,
+  },
+  {
+    id: 'sample-house-rent-1',
+    uid: `${SAMPLE_UID_PREFIX}seller-rent`,
+    sellerName: 'ሀብታሙ ዳንኤል',
+    type: 'sell',
+    category: 'house_rent',
+    title: 'ባለ 2 መኝታ ዘመናዊ አፓርታማ',
+    price: 14000,
+    area: 'ዳላ ቀበሌ',
+    desc: 'ውሃና መብራት ያለው፣ ሰፊ ሳሎንና በረንዳ ያለው፣ ለመግባት ዝግጁ የሆነ ቤት።',
+    photo: houseRentImg,
+    status: 'approved',
+    created: 1700000006000,
+    sample: true,
+  },
+  {
+    id: 'sample-used-sofa-1',
+    uid: `${SAMPLE_UID_PREFIX}seller-sofa`,
+    sellerName: 'ትዕግስት ታደሰ',
+    type: 'sell',
+    category: 'used_goods',
+    title: 'ያገለገለ የእንጨት ሶፋና ጠረጴዛ',
+    price: 32000,
+    area: 'አራዳ ሰፈር',
+    desc: 'ለአጭር ጊዜ ያገለገለ፣ ምንም ስብራት የሌለው ንጹህ የሳሎን ሶፋ ስብስብ።',
+    photo: usedGoodsImg,
     status: 'approved',
     created: 1700000005000,
     sample: true,
   },
   {
-    id: 'sample-sell-produce',
-    uid: `${SAMPLE_UID_PREFIX}seller-2`,
-    sellerName: 'ትዕግስት ዳንኤል',
+    id: 'sample-used-elec-1',
+    uid: `${SAMPLE_UID_PREFIX}seller-elec`,
+    sellerName: 'ሳሙኤል አሰፋ',
     type: 'sell',
-    title: 'ትኩስ የአቮካዶና ሙዝ ቅርጫት',
-    price: 350,
-    area: 'ዳላ ቀበሌ',
-    desc: 'በየዕለቱ የሚቆረጥ ትኩስ የአቮካዶና የፍራፍሬ ቅርጫት ለቤትና ለካፌ።',
-    photo: produceImg,
+    category: 'used_goods',
+    title: 'ያገለገለ ላፕቶፕና ስልክ',
+    price: 28500,
+    area: 'ሆስፒታል ሰፈር',
+    desc: 'በጥሩ ሁኔታ የሚሰሩ፣ ለትምህርትና ለሥራ ተስማሚ ያገለገሉ ኤሌክትሮኒክሶች።',
+    photo: usedElectronicsImg,
     status: 'approved',
     created: 1700000004000,
     sample: true,
   },
   {
-    id: 'sample-sell-fashion',
-    uid: `${SAMPLE_UID_PREFIX}seller-3`,
-    sellerName: 'ሀብታሙ አሰፋ',
-    type: 'sell',
-    title: 'ባህላዊ የሀገር ልብስ (የተሸመነ)',
-    price: 2400,
+    id: 'sample-buy-rent-1',
+    uid: `${SAMPLE_UID_PREFIX}buyer-rent`,
+    sellerName: 'ብርሃኔ ገብሬ',
+    type: 'buy',
+    category: 'house_rent',
+    title: 'ግቢ ያለው የኪራይ ቤት እፈልጋለሁ',
+    price: 10000,
     area: 'መሀል ከተማ',
-    desc: 'ጥራት ያለው የጥጥ ጥልፍና ጋቢ በተመጣጣኝ ዋጋ ይገኛል።',
-    photo: fashionImg,
+    desc: 'ለቤተሰብ የሚሆን ንጹህ ባለ 1 ወይም 2 መኝታ የግቢ ቤት በወር እስከ 10,000 ብር።',
+    photo: rentCottageImg,
     status: 'approved',
     created: 1700000003000,
     sample: true,
   },
   {
-    id: 'sample-buy-teff',
-    uid: `${SAMPLE_UID_PREFIX}buyer-1`,
-    sellerName: 'ብርሃኔ ገብሬ',
+    id: 'sample-buy-car-1',
+    uid: `${SAMPLE_UID_PREFIX}buyer-car`,
+    sellerName: 'ዮሐንስ ተስፋዬ',
     type: 'buy',
-    title: '25 ኪሎ ነጭ ጤፍ እፈልጋለሁ',
-    price: 4200,
-    area: 'አራዳ ሰፈር',
-    desc: 'ንጹህ ነጭ ጤፍ ወይም ጥሩ ዱቄት በፍጥነት የሚያቀርብ ሻጭ እፈልጋለሁ።',
-    photo: groceryImg,
+    category: 'car_sale',
+    title: 'ንጹህ ያገለገለ መኪና እገዛለሁ',
+    price: 3500000,
+    area: 'ቦኩሌ ቀበሌ',
+    desc: 'ለግል አገልግሎት የሚሆን ንጹህ ቶዮታ ኮሮላ ወይም ቪትዝ መግዛት እፈልጋለሁ።',
+    photo: carSaleImg,
     status: 'approved',
     created: 1700000002000,
     sample: true,
   },
   {
-    id: 'sample-buy-blender',
-    uid: `${SAMPLE_UID_PREFIX}buyer-2`,
-    sellerName: 'ሳሙኤል ታደሰ',
+    id: 'sample-buy-used-1',
+    uid: `${SAMPLE_UID_PREFIX}buyer-used`,
+    sellerName: 'ሰላም ተክሌ',
     type: 'buy',
-    title: 'ብሌንደር ወይም የወጥ ቤት እቃ',
-    price: 3800,
-    area: 'ሆስፒታል ሰፈር',
-    desc: 'አዲስ ወይም በጥሩ ሁኔታ ያለ ብሌንደር / የኤሌክትሪክ ምድጃ እገዛለሁ።',
-    photo: electronicsImg,
+    category: 'used_goods',
+    title: 'ያገለገሉ የቤት ዕቃዎች እገዛለሁ',
+    price: 25000,
+    area: 'አራዳ ሰፈር',
+    desc: 'በጥሩ ሁኔታ ላይ ያለ ፍሪጅ፣ ሶፋ ወይም የወጥ ቤት ዕቃ የሚሸጥ ካለ ያናግረኝ።',
+    photo: usedGoodsImg,
     status: 'approved',
     created: 1700000001000,
     sample: true,
@@ -124,6 +190,7 @@ interface DealDraft {
 interface MarketProps {
   me: cloud.User | null;
   onChat: (uid: string) => void;
+  onBack?: () => void;
 }
 
 function loadSampleDeals(): DisplayOrder[] {
@@ -137,8 +204,9 @@ function loadSampleDeals(): DisplayOrder[] {
   }
 }
 
-export default function Market({ me, onChat }: MarketProps) {
+export default function Market({ me, onChat, onBack }: MarketProps) {
   const [tab, setTab] = useState<MarketTab>('sell');
+  const [catFilter, setCatFilter] = useState<'all' | MarketCategory>('all');
   const [items, setItems] = useState<ListingDoc[]>([]);
   const [deals, setDeals] = useState<OrderDoc[]>([]);
   const [sampleDeals, setSampleDeals] = useState<DisplayOrder[]>(loadSampleDeals);
@@ -243,8 +311,9 @@ export default function Market({ me, onChat }: MarketProps) {
   const confirm = () => {
     if (!deal) return;
     const qty = +deal.qty;
+    const maxQty = deal.item.category === 'house_rent' ? 24 : 100;
     if (
-      !(Number.isInteger(qty) && qty > 0 && qty <= 100) ||
+      !(Number.isInteger(qty) && qty > 0 && qty <= maxQty) ||
       !deal.address.trim() ||
       !isPhone(deal.phone.trim())
     ) {
@@ -308,8 +377,16 @@ export default function Market({ me, onChat }: MarketProps) {
     setSampleDeals((prev) => prev.filter((x) => x.id !== id));
   };
 
-  const matches = (i: DisplayListing) =>
-    (i.title + ' ' + i.area + ' ' + i.sellerName).toLowerCase().includes(q.trim().toLowerCase());
+  const matches = (i: DisplayListing) => {
+    const catOk = catFilter === 'all' || (i.category || 'used_goods') === catFilter;
+    if (!catOk) return false;
+    const term = q.trim().toLowerCase();
+    if (!term) return true;
+    const catLabel = i.category ? CATEGORY_LABEL[i.category] : '';
+    return (i.title + ' ' + i.area + ' ' + i.sellerName + ' ' + catLabel)
+      .toLowerCase()
+      .includes(term);
+  };
 
   const combinedApproved: DisplayListing[] = [
     ...items.filter((i) => i.status === 'approved'),
@@ -327,8 +404,8 @@ export default function Market({ me, onChat }: MarketProps) {
       : combinedApproved.filter((i) => i.type === tab && matches(i));
 
   const tabs: [MarketTab, string][] = [
-    ['sell', 'ግዛ'],
-    ['buy', 'ሽጥ'],
+    ['sell', 'ግዛ / ተከራይ'],
+    ['buy', 'ሽጥ / አከራይ'],
     ['deals', 'ግብይቶች'],
     ['mine', 'የኔ'],
     ...(admin ? ([['admin', 'አስተዳደር']] as [MarketTab, string][]) : []),
@@ -371,7 +448,7 @@ export default function Market({ me, onChat }: MarketProps) {
 
         <div className="pt-2 border-t aw-divider flex items-center justify-between gap-2 flex-wrap">
           <p className="text-xs text-[#456359] tabular-nums">
-            ኮሚሽን (5% ከሻጩ)፦ {o.fee} ብር {o.feePaid ? '· ✓ ተከፍሏል' : ''}
+            ኮሚሽን (5% ከሻጩ)፦ {formatBirr(o.fee)} ብር {o.feePaid ? '· ✓ ተከፍሏል' : ''}
           </p>
           <div className="flex flex-wrap items-center gap-2">
             {party && o.status === 'new' && (o.sample || (me && o.createdBy !== me.uid)) &&
@@ -442,7 +519,7 @@ export default function Market({ me, onChat }: MarketProps) {
       />
 
       {/* Scrollable Shop Content Layer */}
-      <div className="relative z-10 h-full overflow-y-auto no-scrollbar pt-14 pb-6 px-3.5 space-y-4">
+      <div className="relative z-10 h-full overflow-y-auto no-scrollbar pt-16 pb-6 px-3.5 space-y-4">
         {/* Hero Interior Header */}
         <div role="banner" className="aw-hero relative rounded-3xl overflow-hidden min-h-[152px] flex flex-col justify-between p-4 text-white">
           <img
@@ -462,9 +539,21 @@ export default function Market({ me, onChat }: MarketProps) {
 
           <div className="relative flex items-start justify-between gap-3">
             <div className="min-w-0 space-y-1">
-              <p className="text-xs font-medium text-[#f0dca8] tracking-wide">
-                አለታ ወንዶ · ሲዳማ ገበያ
-              </p>
+              <div className="flex items-center gap-2">
+                {onBack && (
+                  <button
+                    type="button"
+                    aria-label="ወደ ፊድ ተመለስ"
+                    onClick={onBack}
+                    className="w-8 h-8 rounded-full bg-white/15 border border-white/30 backdrop-blur-sm flex items-center justify-center text-white shrink-0 hover:bg-white/25 transition"
+                  >
+                    <ArrowLeft size={16} />
+                  </button>
+                )}
+                <p className="text-xs font-medium text-[#f0dca8] tracking-wide truncate">
+                  አለታ ወንዶ · ሲዳማ ገበያ
+                </p>
+              </div>
               <h2
                 className="text-xl font-extrabold leading-tight text-white"
                 style={{ textWrap: 'balance' }}
@@ -483,7 +572,15 @@ export default function Market({ me, onChat }: MarketProps) {
                 setForm(
                   form
                     ? null
-                    : { type: 'sell', title: '', price: '', area: '', desc: '', file: null }
+                    : {
+                        type: 'sell',
+                        category: 'house_sale',
+                        title: '',
+                        price: '',
+                        area: '',
+                        desc: '',
+                        file: null,
+                      }
                 );
                 setError('');
                 setNotice('');
@@ -495,9 +592,12 @@ export default function Market({ me, onChat }: MarketProps) {
             </button>
           </div>
 
-          <div className="relative pt-4 flex items-center justify-between gap-2 text-xs text-[#e6f3ed]">
-            <p className="tabular-nums">
-              {sellerCount} ሻጮች · {buyerCount} ገዢዎች · 5% ኮሚሽን
+          <div className="relative pt-4 space-y-0.5 text-xs text-[#e6f3ed]">
+            <p className="text-[#f5e5b6] font-medium">
+              ቤት · መኪና · ያገለገሉ ዕቃዎች · የቤት ኪራይ
+            </p>
+            <p className="tabular-nums text-white/85">
+              {sellerCount} አቅራቢዎች · {buyerCount} ፈላጊዎች · 5% ኮሚሽን
             </p>
           </div>
         </div>
@@ -540,20 +640,46 @@ export default function Market({ me, onChat }: MarketProps) {
           <div className="aw-glass rounded-2xl p-4 space-y-3">
             <h3 className="text-base font-bold text-[#102a22]">አዲስ የገበያ ልጥፍ</h3>
             <select
+              aria-label="ምድብ"
+              value={form.category}
+              onChange={(e) => setForm({ ...form, category: e.target.value as MarketCategory })}
+              className={field}
+            >
+              {CATEGORY_OPTIONS.map(([val, label]) => (
+                <option key={val} value={val}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <select
               aria-label="ዓይነት"
               value={form.type}
               onChange={(e) => setForm({ ...form, type: e.target.value as ListingType })}
               className={field}
             >
-              <option value="sell">ሻጭ፦ የምሸጠው አለኝ</option>
-              <option value="buy">ገዢ፦ መግዛት የምፈልገው አለ</option>
+              <option value="sell">
+                {form.category === 'house_rent'
+                  ? 'አከራይ፦ የማከራየው ቤት አለኝ'
+                  : 'ሻጭ፦ የምሸጠው አለኝ'}
+              </option>
+              <option value="buy">
+                {form.category === 'house_rent'
+                  ? 'ተከራይ፦ የምከራየው ቤት እፈልጋለሁ'
+                  : 'ገዢ፦ መግዛት የምፈልገው አለ'}
+              </option>
             </select>
-            {renderInput(form, setForm, 'title', 'የዕቃው ስም', { maxLength: 60 })}
-            {renderInput(form, setForm, 'price', 'ዋጋ ለአንዱ (ብር)', {
-              type: 'number',
-              min: 1,
-              step: 1,
-            })}
+            {renderInput(form, setForm, 'title', 'የዕቃው / የቤቱ / የመኪናው ስም', { maxLength: 60 })}
+            {renderInput(
+              form,
+              setForm,
+              'price',
+              form.category === 'house_rent' ? 'ወርሃዊ ኪራይ (ብር / ወር)' : 'ዋጋ (ብር)',
+              {
+                type: 'number',
+                min: 1,
+                step: 1,
+              }
+            )}
             {renderInput(form, setForm, 'area', 'ሰፈር / ቀበሌ', { maxLength: 60 })}
             {renderInput(form, setForm, 'desc', 'መግለጫ', { maxLength: 200 })}
             <input
@@ -564,7 +690,7 @@ export default function Market({ me, onChat }: MarketProps) {
               className={field}
             />
             <p className="text-xs text-[#3b594f] leading-relaxed">
-              አስተዳዳሪው ሲያጸድቅ ይታያል። ግብይት ሲጠናቀቅ ሻጩ 5% ኮሚሽን ይከፍላል።
+              አስተዳዳሪው ሲያጸድቅ ይታያል። ግብይት ሲጠናቀቅ አቅራቢው/ሻጩ 5% ኮሚሽን ይከፍላል።
             </p>
             <button
               type="button"
@@ -581,8 +707,7 @@ export default function Market({ me, onChat }: MarketProps) {
             <div className="aw-glass-subtle rounded-2xl p-1 flex gap-1">
               {tabs.map(([k, label]) => {
                 const active = tab === k;
-                const activeCls =
-                  k === 'buy' ? 'aw-btn-buy' : 'aw-btn-sell';
+                const activeCls = k === 'buy' ? 'aw-btn-buy' : 'aw-btn-sell';
                 return (
                   <button
                     key={k}
@@ -592,10 +717,8 @@ export default function Market({ me, onChat }: MarketProps) {
                       setDeal(null);
                       setError('');
                     }}
-                    className={`flex-1 min-h-[40px] py-2 px-1 rounded-xl text-xs font-bold whitespace-nowrap transition ${
-                      active
-                        ? activeCls
-                        : 'text-[#1b3d33] hover:bg-white/40'
+                    className={`flex-1 min-h-[40px] py-2 px-1 rounded-xl text-[11px] font-bold whitespace-nowrap transition ${
+                      active ? activeCls : 'text-[#1b3d33] hover:bg-white/40'
                     }`}
                   >
                     {label}
@@ -611,7 +734,7 @@ export default function Market({ me, onChat }: MarketProps) {
                   <div className="aw-glass rounded-2xl p-8 text-center space-y-2">
                     <p className="font-bold text-[#102a22]">እስካሁን ግብይት የለም።</p>
                     <p className="text-xs text-[#3c5a50]">
-                      ከ «ግዛ» ወይም «ሽጥ» ትዕዛዝ ሲያደርጉ እዚህ ይታያል።
+                      ከ «ግዛ / ተከራይ» ወይም «ሽጥ / አከራይ» ትዕዛዝ ሲያደርጉ እዚህ ይታያል።
                     </p>
                   </div>
                 )}
@@ -645,7 +768,33 @@ export default function Market({ me, onChat }: MarketProps) {
                 )}
 
                 {(tab === 'sell' || tab === 'buy') && (
-                  <div className="space-y-2">
+                  <div className="space-y-2.5">
+                    {/* Single-row category filter bar */}
+                    <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                      {(
+                        [['all', 'ሁሉም'], ...CATEGORY_OPTIONS] as ['all' | MarketCategory, string][]
+                      ).map(([key, label]) => {
+                        const selected = catFilter === key;
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() => {
+                              setCatFilter(key);
+                              setDeal(null);
+                            }}
+                            className={`px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 min-h-[38px] transition ${
+                              selected
+                                ? 'aw-btn-sell'
+                                : 'aw-glass-subtle text-[#15362c] hover:bg-white/60'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
                     <div className="relative">
                       <Search
                         size={17}
@@ -653,157 +802,184 @@ export default function Market({ me, onChat }: MarketProps) {
                       />
                       <input
                         aria-label="ፈልግ"
-                        placeholder="በዕቃ ስም፣ በሰፈር ወይም በስም ይፈልጉ"
+                        placeholder="ቤት፣ መኪና፣ ያገለገሉ ዕቃዎች ወይም ሰፈር ይፈልጉ"
                         value={q}
                         onChange={(e) => setQ(e.target.value)}
                         className="aw-input w-full rounded-xl pl-10 pr-3.5 py-2.5 text-sm min-h-[44px]"
                       />
                     </div>
-                    <p className="text-xs font-medium text-[#1b3d33] px-1">
-                      {tab === 'sell'
-                        ? 'የሻጮች ዕቃዎች · ለመግዛት «ግዛ» የሚለውን ይጫኑ'
-                        : 'የገዢዎች ጥያቄዎች · ለመሸጥ «ሽጥ» የሚለውን ይጫኑ'}
-                    </p>
                   </div>
                 )}
 
-                {shown.map((i) => (
-                  <article key={i.id} className={glassCard}>
-                    <div className="flex gap-3 items-start">
-                      {i.photo ? (
-                        <img
-                          src={i.photo}
-                          alt={i.title}
-                          referrerPolicy="no-referrer"
-                          className="w-20 h-20 rounded-xl object-cover shrink-0 border border-white/80 shadow-sm"
-                        />
-                      ) : (
-                        <div className="w-20 h-20 rounded-xl shrink-0 flex items-center justify-center bg-gradient-to-br from-[#d9ede5] to-[#b8d8cb] border border-white/80 text-[#0d4f3d]">
-                          <Store size={24} />
-                        </div>
-                      )}
+                {shown.map((i) => {
+                  const isRent = i.category === 'house_rent';
+                  const catText = i.category ? CATEGORY_LABEL[i.category] : '';
+                  const ctaLabel =
+                    tab === 'sell'
+                      ? isRent
+                        ? 'ተከራይ'
+                        : 'ግዛ'
+                      : isRent
+                      ? 'አከራይ'
+                      : 'ሽጥ';
 
-                      <div className="flex-1 min-w-0 space-y-1">
-                        <p className="text-xs text-[#3b5b50] truncate">
-                          {i.sellerName} · {i.area}
-                          {i.sample ? ' · ምሳሌ' : ''}
-                        </p>
-                        <h3 className="font-bold text-[#102a22] text-sm leading-snug break-words">
-                          {i.title}
-                        </h3>
-                        <p className="text-xl font-extrabold text-[#0d4f3d] tabular-nums">
-                          {formatBirr(i.price)}{' '}
-                          <span className="text-xs font-semibold text-[#315046]">ብር</span>
-                        </p>
-                      </div>
-
-                      {(tab === 'sell' || tab === 'buy') && i.uid !== me?.uid && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (i.sample || me) {
-                              setDeal({ item: i, qty: 1, address: '', phone: '' });
-                              setError('');
-                              return;
-                            }
-                            cloud.login();
-                          }}
-                          className={`self-center min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap shrink-0 ${
-                            tab === 'sell' ? 'aw-btn-sell' : 'aw-btn-buy'
-                          }`}
-                        >
-                          {tab === 'sell' ? 'ግዛ' : 'ሽጥ'}
-                        </button>
-                      )}
-                    </div>
-
-                    {i.desc && (
-                      <p className="text-xs text-[#28463c] leading-relaxed break-words">
-                        {i.desc}
-                      </p>
-                    )}
-
-                    {tab === 'mine' && (
-                      <p className="text-xs font-semibold text-[#8a6420]">
-                        {i.status === 'approved' ? 'ጸድቋል' : 'ማጽደቅ በመጠባበቅ ላይ'}
-                      </p>
-                    )}
-
-                    {!i.sample && (tab === 'admin' || i.uid === me?.uid || admin) && (
-                      <div className="flex items-center gap-3 pt-1">
-                        {tab === 'admin' && (
-                          <button
-                            type="button"
-                            onClick={() => run(() => cloud.approveListing(i.id))}
-                            className={goldBtn}
-                          >
-                            አጽድቅ
-                          </button>
+                  return (
+                    <article key={i.id} className={glassCard}>
+                      <div className="flex gap-3 items-start">
+                        {i.photo ? (
+                          <img
+                            src={i.photo}
+                            alt={i.title}
+                            referrerPolicy="no-referrer"
+                            className="w-20 h-20 rounded-xl object-cover shrink-0 border border-white/80 shadow-sm"
+                          />
+                        ) : (
+                          <div className="w-20 h-20 rounded-xl shrink-0 flex items-center justify-center bg-gradient-to-br from-[#d9ede5] to-[#b8d8cb] border border-white/80 text-[#0d4f3d]">
+                            <Store size={24} />
+                          </div>
                         )}
-                        {(i.uid === me?.uid || admin) && (
-                          <button
-                            type="button"
-                            onClick={() => run(() => cloud.removeListing(i.id))}
-                            className="text-xs font-semibold text-[#983228] underline underline-offset-2"
-                          >
-                            አጥፋ
-                          </button>
-                        )}
-                      </div>
-                    )}
 
-                    {deal?.item.id === i.id && (
-                      <div className="space-y-2.5 pt-3 mt-1 border-t aw-divider">
-                        <div className="flex items-center justify-between">
-                          <p className="text-xs font-bold text-[#102a22]">
-                            {i.type === 'sell' ? 'የግዢ ትዕዛዝ' : 'የመሸጥ ጥያቄ'}
-                            {i.sample ? ' · የምሳሌ ሙከራ' : ''}
+                        <div className="flex-1 min-w-0 space-y-1">
+                          <p className="text-xs text-[#3b5b50] truncate">
+                            {catText ? `${catText} · ` : ''}
+                            {i.area}
+                            {i.sample ? ' · ምሳሌ' : ''}
                           </p>
+                          <h3 className="font-bold text-[#102a22] text-sm leading-snug break-words">
+                            {i.title}
+                          </h3>
+                          <p className="text-lg font-extrabold text-[#0d4f3d] tabular-nums">
+                            {formatBirr(i.price)}{' '}
+                            <span className="text-xs font-semibold text-[#315046]">
+                              {isRent ? 'ብር / ወር' : 'ብር'}
+                            </span>
+                          </p>
+                        </div>
+
+                        {(tab === 'sell' || tab === 'buy') && i.uid !== me?.uid && (
                           <button
                             type="button"
-                            onClick={() => setDeal(null)}
-                            className="text-xs text-[#3b5b50] underline underline-offset-2"
+                            onClick={() => {
+                              if (i.sample || me) {
+                                setDeal({ item: i, qty: 1, address: '', phone: '' });
+                                setError('');
+                                return;
+                              }
+                              cloud.login();
+                            }}
+                            className={`self-center min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap shrink-0 ${
+                              tab === 'sell' ? 'aw-btn-sell' : 'aw-btn-buy'
+                            }`}
                           >
-                            ዝጋ
+                            {ctaLabel}
+                          </button>
+                        )}
+                      </div>
+
+                      {i.desc && (
+                        <p className="text-xs text-[#28463c] leading-relaxed break-words">
+                          {i.desc}
+                        </p>
+                      )}
+
+                      <p className="text-xs text-[#456359]">{i.sellerName}</p>
+
+                      {tab === 'mine' && (
+                        <p className="text-xs font-semibold text-[#8a6420]">
+                          {i.status === 'approved' ? 'ጸድቋል' : 'ማጽደቅ በመጠባበቅ ላይ'}
+                        </p>
+                      )}
+
+                      {!i.sample && (tab === 'admin' || i.uid === me?.uid || admin) && (
+                        <div className="flex items-center gap-3 pt-1">
+                          {tab === 'admin' && (
+                            <button
+                              type="button"
+                              onClick={() => run(() => cloud.approveListing(i.id))}
+                              className={goldBtn}
+                            >
+                              አጽድቅ
+                            </button>
+                          )}
+                          {(i.uid === me?.uid || admin) && (
+                            <button
+                              type="button"
+                              onClick={() => run(() => cloud.removeListing(i.id))}
+                              className="text-xs font-semibold text-[#983228] underline underline-offset-2"
+                            >
+                              አጥፋ
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {deal?.item.id === i.id && (
+                        <div className="space-y-2.5 pt-3 mt-1 border-t aw-divider">
+                          <div className="flex items-center justify-between">
+                            <p className="text-xs font-bold text-[#102a22]">
+                              {isRent
+                                ? i.type === 'sell'
+                                  ? 'የቤት ኪራይ ጥያቄ'
+                                  : 'የቤት ማከራየት ጥያቄ'
+                                : i.type === 'sell'
+                                ? 'የግዢ ትዕዛዝ'
+                                : 'የመሸጥ ጥያቄ'}
+                              {i.sample ? ' · የምሳሌ ሙከራ' : ''}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => setDeal(null)}
+                              className="text-xs text-[#3b5b50] underline underline-offset-2"
+                            >
+                              ዝጋ
+                            </button>
+                          </div>
+                          {renderInput(
+                            deal,
+                            setDeal,
+                            'qty',
+                            isRent ? 'የወራት ብዛት' : 'ብዛት',
+                            {
+                              type: 'number',
+                              min: 1,
+                              max: isRent ? 24 : 100,
+                            }
+                          )}
+                          {renderInput(deal, setDeal, 'address', 'አድራሻ (ሰፈር / ምልክት)', {
+                            maxLength: 120,
+                          })}
+                          {renderInput(deal, setDeal, 'phone', 'የእርስዎ ስልክ ቁጥር', {
+                            inputMode: 'tel',
+                            maxLength: 15,
+                          })}
+                          <div className="flex items-center justify-between text-xs text-[#28463c] tabular-nums">
+                            <span>
+                              ጠቅላላ{isRent ? ` (${+deal.qty || 0} ወር)` : ''}፦{' '}
+                              <b className="text-sm text-[#0d4f3d]">
+                                {formatBirr(i.price * (+deal.qty || 0))} ብር
+                              </b>
+                            </span>
+                            <span>
+                              ኮሚሽን (5%)፦{' '}
+                              {formatBirr(
+                                Math.round(i.price * (+deal.qty || 0) * RATE * 100) / 100
+                              )}{' '}
+                              ብር
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={confirm}
+                            disabled={busy}
+                            className={`${goldBtn} w-full min-h-[44px] disabled:opacity-60`}
+                          >
+                            አረጋግጥ
                           </button>
                         </div>
-                        {renderInput(deal, setDeal, 'qty', 'ብዛት', {
-                          type: 'number',
-                          min: 1,
-                          max: 100,
-                        })}
-                        {renderInput(deal, setDeal, 'address', 'አድራሻ (ሰፈር / ምልክት)', {
-                          maxLength: 120,
-                        })}
-                        {renderInput(deal, setDeal, 'phone', 'የእርስዎ ስልክ ቁጥር', {
-                          inputMode: 'tel',
-                          maxLength: 15,
-                        })}
-                        <div className="flex items-center justify-between text-xs text-[#28463c] tabular-nums">
-                          <span>
-                            ጠቅላላ፦{' '}
-                            <b className="text-sm text-[#0d4f3d]">
-                              {formatBirr(i.price * (+deal.qty || 0))} ብር
-                            </b>
-                          </span>
-                          <span>
-                            ኮሚሽን (5%)፦{' '}
-                            {(Math.round(i.price * (+deal.qty || 0) * RATE * 100) / 100).toFixed(2)}{' '}
-                            ብር
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={confirm}
-                          disabled={busy}
-                          className={`${goldBtn} w-full min-h-[44px] disabled:opacity-60`}
-                        >
-                          አረጋግጥ
-                        </button>
-                      </div>
-                    )}
-                  </article>
-                ))}
+                      )}
+                    </article>
+                  );
+                })}
 
                 {!shown.length && (
                   <div className="aw-glass rounded-2xl p-8 text-center">

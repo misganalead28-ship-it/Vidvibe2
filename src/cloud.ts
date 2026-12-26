@@ -1000,6 +1000,7 @@ export const watchOrders = (
 export const addListing = async ({
   file,
   type,
+  category,
   title,
   price,
   area,
@@ -1012,6 +1013,7 @@ export const addListing = async ({
     uid: user.uid,
     sellerName: user.displayName || 'User',
     type,
+    category: category || 'used_goods',
     title: title.trim(),
     price: +price,
     area: area.trim(),

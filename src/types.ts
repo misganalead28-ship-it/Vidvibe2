@@ -237,11 +237,14 @@ export type ListingType = 'sell' | 'buy';
 
 export type ListingStatus = 'pending' | 'approved';
 
+export type MarketCategory = 'house_sale' | 'car_sale' | 'used_goods' | 'house_rent';
+
 export interface ListingDoc {
   id: string;
   uid: string;
   sellerName: string;
   type: ListingType;
+  category?: MarketCategory;
   title: string;
   price: number;
   area: string;
@@ -253,6 +256,7 @@ export interface ListingDoc {
 
 export interface NewListingInput {
   type: ListingType;
+  category: MarketCategory;
   title: string;
   price: string;
   area: string;
