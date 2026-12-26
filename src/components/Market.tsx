@@ -1,7 +1,8 @@
 import { useEffect, useState, type InputHTMLAttributes } from 'react';
-import { ArrowLeft, Plus, Search, Store, X } from 'lucide-react';
+import { ArrowLeft, Play, Plus, Search, Store, X } from 'lucide-react';
 import * as cloud from '../cloud';
 import type {
+  FeedPost,
   ListingDoc,
   ListingType,
   MarketCategory,
@@ -191,6 +192,7 @@ interface MarketProps {
   me: cloud.User | null;
   onChat: (uid: string) => void;
   onBack?: () => void;
+  videos?: FeedPost[];
 }
 
 function loadSampleDeals(): DisplayOrder[] {
@@ -204,7 +206,7 @@ function loadSampleDeals(): DisplayOrder[] {
   }
 }
 
-export default function Market({ me, onChat, onBack }: MarketProps) {
+export default function Market({ me, onChat, onBack, videos = [] }: MarketProps) {
   const [tab, setTab] = useState<MarketTab>('sell');
   const [catFilter, setCatFilter] = useState<'all' | MarketCategory>('all');
   const [items, setItems] = useState<ListingDoc[]>([]);
@@ -213,6 +215,7 @@ export default function Market({ me, onChat, onBack }: MarketProps) {
   const [admin, setAdmin] = useState(false);
   const [form, setForm] = useState<NewListingInput | null>(null);
   const [deal, setDeal] = useState<DealDraft | null>(null);
+  const [activeVideo, setActiveVideo] = useState<FeedPost | null>(null);
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -769,6 +772,55 @@ export default function Market({ me, onChat, onBack }: MarketProps) {
 
                 {(tab === 'sell' || tab === 'buy') && (
                   <div className="space-y-2.5">
+                    {videos.length > 0 && (
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between px-1">
+                          <h3 className="text-xs font-bold text-[#0d4f3d]">
+                            የገበያ ቪዲዮዎች <span className="tabular-nums text-[#3b5b50]">· {videos.length}</span>
+                          </h3>
+                        </div>
+                        <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+                          {videos.map((v) => (
+                            <button
+                              key={v.id}
+                              type="button"
+                              onClick={() => setActiveVideo(v)}
+                              className="relative w-28 aspect-[9/14] rounded-2xl overflow-hidden shrink-0 bg-black border border-white/75 shadow-md text-left group"
+                            >
+                              {v.kind === 'image' ? (
+                                <img
+                                  src={v.src}
+                                  alt={v.caption || v.creator}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <video
+                                  src={v.src}
+                                  muted
+                                  playsInline
+                                  preload="metadata"
+                                  className="w-full h-full object-cover"
+                                />
+                              )}
+                              <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent" />
+                              {v.kind !== 'image' && (
+                                <span className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/50 backdrop-blur-sm border border-white/30 flex items-center justify-center text-white">
+                                  <Play size={13} fill="white" />
+                                </span>
+                              )}
+                              <div className="absolute inset-x-0 bottom-0 p-2 text-white">
+                                <p className="text-[11px] font-bold truncate">{v.creator}</p>
+                                {v.caption && (
+                                  <p className="text-[10px] text-white/85 truncate">{v.caption}</p>
+                                )}
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     {/* Single-row category filter bar */}
                     <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                       {(
@@ -993,6 +1045,72 @@ export default function Market({ me, onChat, onBack }: MarketProps) {
           </>
         )}
       </div>
+
+      {activeVideo && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={activeVideo.caption || activeVideo.creator}
+          className="fixed inset-0 z-50 bg-black/90 flex flex-col justify-center items-center p-3"
+          onClick={() => setActiveVideo(null)}
+        >
+          <div
+            className="relative w-full max-w-md max-h-[85dvh] rounded-3xl overflow-hidden bg-black shadow-2xl border border-white/20"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              aria-label="ዝጋ"
+              onClick={() => setActiveVideo(null)}
+              className="absolute top-3 right-3 z-20 w-9 h-9 rounded-full bg-black/55 backdrop-blur-sm border border-white/30 text-white flex items-center justify-center"
+            >
+              <X size={18} />
+            </button>
+
+            {activeVideo.kind === 'image' ? (
+              <img
+                src={activeVideo.src}
+                alt={activeVideo.caption || activeVideo.creator}
+                referrerPolicy="no-referrer"
+                className="w-full max-h-[75dvh] object-contain bg-black"
+              />
+            ) : (
+              <video
+                src={activeVideo.src}
+                controls
+                autoPlay
+                playsInline
+                className="w-full max-h-[75dvh] object-contain bg-black"
+              />
+            )}
+
+            <div className="p-3.5 bg-[#0e261f] text-white flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-bold truncate">{activeVideo.creator}</p>
+                {activeVideo.caption && (
+                  <p className="text-xs text-white/80 line-clamp-2 break-words">
+                    {activeVideo.caption}
+                  </p>
+                )}
+              </div>
+              {activeVideo.uid && (!me || activeVideo.uid !== me.uid) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetUid = activeVideo.uid!;
+                    setActiveVideo(null);
+                    if (me) onChat(targetUid);
+                    else cloud.login();
+                  }}
+                  className={`${goldBtn} shrink-0 min-h-[38px]`}
+                >
+                  መልእክት
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

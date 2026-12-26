@@ -42,6 +42,7 @@ import type {
   PostDoc,
   PublishPayload,
 } from './types';
+import { isSupabaseMediaEnabled, uploadMediaToSupabase } from './supabase';
 
 const firebaseConfig = {
   apiKey: 'AIzaSyAvoofHzzLMGjBbuHEG3HW5MLBXumJXzgk',
@@ -242,6 +243,27 @@ async function uploadToCloud(
   return res;
 }
 
+async function uploadMedia(
+  file: Blob | File,
+  onProgress: (pct: number) => void,
+  resourceType: 'image' | 'video' | 'auto' = 'auto',
+  folder = 'posts'
+): Promise<{ secure_url: string; provider: 'supabase' | 'cloudinary' }> {
+  if (isSupabaseMediaEnabled()) {
+    const { filename } = makeUploadFilename(file, resourceType);
+    const uid = auth.currentUser?.uid || 'anon';
+    try {
+      const publicUrl = await uploadMediaToSupabase(file, `${folder}/${uid}/${filename}`, onProgress);
+      return { secure_url: publicUrl, provider: 'supabase' };
+    } catch (err) {
+      console.warn('VidVibe: Supabase Storage upload failed, falling back to Cloudinary.', err);
+      onProgress(0);
+    }
+  }
+  const cloudRes = await uploadToCloud(file, onProgress, resourceType);
+  return { secure_url: cloudRes.secure_url, provider: 'cloudinary' };
+}
+
 export async function publish(
   payload: PublishPayload,
   onProgress: (pct: number) => void
@@ -251,12 +273,15 @@ export async function publish(
   const id = String(Date.now());
   const isImage = payload.kind === 'image';
   const mediaFile = isImage ? await compressImage(payload.file) : payload.file;
-  const uploaded = await uploadToCloud(mediaFile, onProgress, isImage ? 'image' : 'video');
+  const uploaded = await uploadMedia(mediaFile, onProgress, isImage ? 'image' : 'video', 'posts');
   const music = payload.musicFile
-    ? (await uploadToCloud(payload.musicFile, () => {}, 'auto')).secure_url
+    ? (await uploadMedia(payload.musicFile, () => {}, 'auto', 'music')).secure_url
     : payload.music || '';
   const transform = isImage ? 'f_jpg,q_auto' : 'f_mp4,vc_h264,q_auto';
-  const src = uploaded.secure_url.replace('/upload/', `/upload/${transform}/`);
+  const src =
+    uploaded.provider === 'cloudinary'
+      ? uploaded.secure_url.replace('/upload/', `/upload/${transform}/`)
+      : uploaded.secure_url;
 
   await setDoc(doc(db, 'posts', id), {
     uid: user.uid,
@@ -321,8 +346,8 @@ export const saveProfile = (data: Partial<PersonProfile>) => {
   return setDoc(doc(db, 'users', user.uid), data, { merge: true });
 };
 
-export const uploadImage = async (file: File): Promise<string> =>
-  (await uploadToCloud(await compressImage(file), () => {}, 'image')).secure_url;
+export const uploadImage = async (file: File, folder = 'images'): Promise<string> =>
+  (await uploadMedia(await compressImage(file), () => {}, 'image', folder)).secure_url;
 
 export const watchMessages = (uid: string, cb: (messages: MessageDoc[]) => void) =>
   onSnapshot(
@@ -1008,7 +1033,7 @@ export const addListing = async ({
 }: NewListingInput): Promise<void> => {
   const user = auth.currentUser;
   if (!user) throw new Error('Please sign in first.');
-  const photo = file ? await uploadImage(file) : '';
+  const photo = file ? await uploadImage(file, 'listings') : '';
   await addDoc(collection(db, 'listings'), {
     uid: user.uid,
     sellerName: user.displayName || 'User',

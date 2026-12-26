@@ -129,7 +129,7 @@ function Slide({
     <section
       data-id={v.id}
       data-slot={slotKey}
-      className="relative w-full h-full snap-start bg-black overflow-hidden text-white"
+      className="relative isolate w-full h-full snap-start bg-black overflow-hidden text-white"
     >
       {v.kind === 'image' ? (
         <img
@@ -345,7 +345,7 @@ export function FeedView({
       (likedCats.has(v.cat) ? 200 : 0) +
       v.likes;
     setRanked([...videos].sort((a, b) => score(b) - score(a)).map((v) => v.id));
-  }, [allIds]);
+  }, [allIds, social.me?.uid]);
 
   const list = ranked
     .map((id) => videos.find((v) => v.id === id))
@@ -423,7 +423,12 @@ export function FeedView({
 
   return (
     <div className="relative h-full">
-      <div ref={box} className="h-full overflow-y-scroll snap-y snap-mandatory no-scrollbar">
+      <div
+        ref={box}
+        className={`relative z-0 h-full overflow-y-scroll snap-y snap-mandatory no-scrollbar ${
+          mode === 'shop' ? 'invisible pointer-events-none' : ''
+        }`}
+      >
         {displayList.map(({ v, slotKey }, idx) => (
           <Slide
             key={slotKey}
@@ -466,7 +471,12 @@ export function FeedView({
 
       {mode === 'shop' && (
         <div className="absolute inset-0 z-10 overflow-hidden bg-[#dbece4] text-[#102a22]">
-          <Market me={social.me} onChat={onChat} onBack={() => setMode('foryou')} />
+          <Market
+            me={social.me}
+            onChat={onChat}
+            onBack={() => setMode('foryou')}
+            videos={videos.filter((v) => v.cat === 'Market')}
+          />
         </div>
       )}
 
