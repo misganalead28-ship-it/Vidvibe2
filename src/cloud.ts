@@ -25,6 +25,11 @@ import {
   where,
 } from 'firebase/firestore';
 import type {
+  HypermarketCategory,
+  HypermarketItem,
+  HypermarketOrder,
+  HypermarketOrderItem,
+  HypermarketPaymentMethod,
   LiveGuest,
   LiveMessageDoc,
   LiveRoomDoc,
@@ -694,5 +699,227 @@ export const watchLiveSignals = (
     },
     () => {}
   );
+
+export const OWNER_EMAIL = 'misganalead28@gmail.com';
+export const BROKER_DEFAULT_FEE_PCT = 5;
+
+export const isMarketAdmin = (user: User | null): boolean =>
+  !!user?.email && user.email.toLowerCase() === OWNER_EMAIL;
+
+const makeOpaqueCode = (prefix: string): string => {
+  const num = Math.floor(1000 + Math.random() * 9000);
+  return `${prefix}-${num}`;
+};
+
+export const watchHypermarketItems = (
+  cb: (items: HypermarketItem[]) => void,
+  onPermissionDenied?: (denied: boolean) => void
+) =>
+  onSnapshot(
+    query(collection(db, 'hypermarketItems'), orderBy('created', 'desc'), limit(200)),
+    (snap) => {
+      onPermissionDenied?.(false);
+      cb(
+        snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<HypermarketItem, 'id'>),
+        }))
+      );
+    },
+    (err) => {
+      if ((err as { code?: string })?.code === 'permission-denied') {
+        onPermissionDenied?.(true);
+        cb([]);
+        return;
+      }
+      reportError(err);
+    }
+  );
+
+export const watchHypermarketOrders = (
+  cb: (orders: HypermarketOrder[]) => void,
+  onPermissionDenied?: (denied: boolean) => void
+) =>
+  onSnapshot(
+    query(collection(db, 'hypermarketOrders'), orderBy('created', 'desc'), limit(200)),
+    (snap) => {
+      onPermissionDenied?.(false);
+      cb(
+        snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<HypermarketOrder, 'id'>),
+        }))
+      );
+    },
+    (err) => {
+      if ((err as { code?: string })?.code === 'permission-denied') {
+        onPermissionDenied?.(true);
+        cb([]);
+        return;
+      }
+      reportError(err);
+    }
+  );
+
+export interface CreateHypermarketItemInput {
+  title: string;
+  description: string;
+  category: HypermarketCategory;
+  priceEtb: number;
+  unit: string;
+  stock: number;
+  condition: 'New' | 'Fresh Harvest' | 'Used';
+  imageUrl: string;
+  sellerName: string;
+  sellerPhone: string;
+  sellerArea: string;
+  commissionRate?: number;
+}
+
+export const createHypermarketItem = async (
+  input: CreateHypermarketItemInput
+): Promise<{ ok: boolean; error?: string; code?: string; status?: HypermarketItem['status'] }> => {
+  const user = auth.currentUser;
+  if (!user) return { ok: false, error: 'Please sign in first.' };
+  const now = Date.now();
+  const code = makeOpaqueCode('AW');
+  const status: HypermarketItem['status'] = isMarketAdmin(user) ? 'approved' : 'pending';
+  try {
+    await addDoc(collection(db, 'hypermarketItems'), {
+      code,
+      title: input.title.trim(),
+      description: input.description.trim(),
+      category: input.category,
+      priceEtb: Math.max(0, Math.round(input.priceEtb)),
+      unit: input.unit.trim() || 'piece',
+      stock: Math.max(1, Math.round(input.stock)),
+      condition: input.condition,
+      imageUrl: input.imageUrl,
+      status,
+      featured: false,
+      commissionRate:
+        typeof input.commissionRate === 'number'
+          ? Math.max(0, Math.min(30, input.commissionRate))
+          : BROKER_DEFAULT_FEE_PCT,
+      sellerUid: user.uid,
+      sellerName: input.sellerName.trim() || user.displayName || 'Seller',
+      sellerPhone: input.sellerPhone.trim(),
+      sellerArea: input.sellerArea.trim(),
+      created: now,
+      updated: now,
+    });
+    return { ok: true, code, status };
+  } catch (e) {
+    const err = e as { code?: string; message?: string };
+    return {
+      ok: false,
+      error:
+        err.code === 'permission-denied'
+          ? 'Firestore rules blocked saving to hypermarketItems.'
+          : err.message || 'Could not submit listing.',
+    };
+  }
+};
+
+export const updateHypermarketItem = async (
+  itemId: string,
+  patch: Partial<Omit<HypermarketItem, 'id'>>
+): Promise<{ ok: boolean; error?: string }> => {
+  try {
+    await updateDoc(doc(db, 'hypermarketItems', itemId), {
+      ...patch,
+      updated: Date.now(),
+    });
+    return { ok: true };
+  } catch (e) {
+    const err = e as { code?: string; message?: string };
+    return { ok: false, error: err.code || err.message || 'Update failed.' };
+  }
+};
+
+export const deleteHypermarketItem = async (
+  itemId: string
+): Promise<{ ok: boolean; error?: string }> => {
+  try {
+    await deleteDoc(doc(db, 'hypermarketItems', itemId));
+    return { ok: true };
+  } catch (e) {
+    const err = e as { code?: string; message?: string };
+    return { ok: false, error: err.code || err.message || 'Delete failed.' };
+  }
+};
+
+export interface CreateHypermarketOrderInput {
+  buyerName: string;
+  buyerPhone: string;
+  deliveryArea: string;
+  deliveryNote: string;
+  paymentMethod: HypermarketPaymentMethod;
+  items: HypermarketOrderItem[];
+}
+
+export const createHypermarketOrder = async (
+  input: CreateHypermarketOrderInput
+): Promise<{ ok: boolean; error?: string; orderCode?: string }> => {
+  const user = auth.currentUser;
+  if (!user) return { ok: false, error: 'Please sign in first.' };
+  const now = Date.now();
+  const orderCode = makeOpaqueCode('VV');
+  const subtotalEtb = input.items.reduce((sum, item) => sum + item.priceEtb * item.qty, 0);
+  const brokerFeeEtb = Math.round(
+    input.items.reduce(
+      (sum, item) => sum + item.priceEtb * item.qty * ((item.commissionRate ?? BROKER_DEFAULT_FEE_PCT) / 100),
+      0
+    )
+  );
+  const totalEtb = subtotalEtb;
+  const sellerPayoutEtb = Math.max(0, subtotalEtb - brokerFeeEtb);
+  try {
+    await addDoc(collection(db, 'hypermarketOrders'), {
+      orderCode,
+      buyerUid: user.uid,
+      buyerName: input.buyerName.trim() || user.displayName || 'Buyer',
+      buyerPhone: input.buyerPhone.trim(),
+      deliveryArea: input.deliveryArea.trim(),
+      deliveryNote: input.deliveryNote.trim(),
+      paymentMethod: input.paymentMethod,
+      items: input.items,
+      subtotalEtb,
+      brokerFeeEtb,
+      totalEtb,
+      sellerPayoutEtb,
+      status: 'pending_broker',
+      brokerNote: '',
+      created: now,
+      updated: now,
+    });
+    return { ok: true, orderCode };
+  } catch (e) {
+    const err = e as { code?: string; message?: string };
+    return {
+      ok: false,
+      error:
+        err.code === 'permission-denied'
+          ? 'Firestore rules blocked saving to hypermarketOrders.'
+          : err.message || 'Could not place order.',
+    };
+  }
+};
+
+export const updateHypermarketOrder = async (
+  orderId: string,
+  patch: Partial<Omit<HypermarketOrder, 'id'>>
+): Promise<{ ok: boolean; error?: string }> => {
+  try {
+    await updateDoc(doc(db, 'hypermarketOrders', orderId), {
+      ...patch,
+      updated: Date.now(),
+    });
+    return { ok: true };
+  } catch (e) {
+    const err = e as { code?: string; message?: string };
+    return { ok: false, error: err.code || err.message || 'Order update failed.' };
+  }
+};
 
 export type { User };

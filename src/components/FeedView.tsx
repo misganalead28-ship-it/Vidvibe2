@@ -4,6 +4,7 @@ import { trackUrl } from '../music';
 import * as cloud from '../cloud';
 import type { FeedPost } from '../types';
 import { TextLayer } from './TextLayer';
+import { HypermarketView } from './HypermarketView';
 
 interface ActionProps {
   label: string;
@@ -285,7 +286,13 @@ function Slide({
             )}
           </p>
         )}
-        {v.phone && <p className="text-xs text-amber-400 mt-1">{v.phone}</p>}
+        {v.cat === 'Market' ? (
+          <p className="text-xs text-amber-400 mt-1">
+            Order via VidVibe Management · Aleta Wondo Online Hypermarket
+          </p>
+        ) : (
+          v.phone && <p className="text-xs text-amber-400 mt-1">{v.phone}</p>
+        )}
       </div>
     </section>
   );
@@ -456,41 +463,11 @@ export function FeedView({
       </div>
 
       {mode === 'shop' && (
-        <div className="absolute inset-0 overflow-y-auto bg-slate-900 p-3 pt-16 text-[#1d1b22]">
-          <h2 className="text-xl font-extrabold mb-3">VidVibe Shop</h2>
-          <div className="grid grid-cols-2 gap-3">
-            {videos
-              .filter((v) => v.cat === 'Market')
-              .map((v) => (
-                <div
-                  key={v.id}
-                  className="rounded-2xl bg-slate-800 overflow-hidden border border-slate-700"
-                >
-                  {v.kind === 'image' ? (
-                    <img src={v.src} alt={v.caption} className="w-full h-40 object-cover" />
-                  ) : (
-                    <video
-                      src={v.src}
-                      controls
-                      playsInline
-                      preload="metadata"
-                      className="w-full h-40 object-cover bg-black"
-                    />
-                  )}
-                  <div className="p-2 text-sm">
-                    <p className="font-bold truncate">{v.creator}</p>
-                    {v.caption && <p className="break-words">{v.caption}</p>}
-                    {v.phone && <p className="text-amber-400 select-all">{v.phone}</p>}
-                  </div>
-                </div>
-              ))}
-          </div>
-          {!videos.some((v) => v.cat === 'Market') && (
-            <p className="pt-12 text-center text-slate-400 text-sm">
-              No shop listings yet.
-            </p>
-          )}
-        </div>
+        <HypermarketView
+          me={social.me}
+          marketVideos={videos.filter((v) => v.cat === 'Market')}
+          toast={toast}
+        />
       )}
 
       {query !== null && (
