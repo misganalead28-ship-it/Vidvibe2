@@ -465,7 +465,7 @@ export function FeedView({
       </div>
 
       {mode === 'shop' && (
-        <div className="absolute inset-0 z-20 overflow-y-auto bg-slate-900 pt-14 text-[#1d1b22]">
+        <div className="absolute inset-0 z-20 overflow-hidden bg-[#dbece4] text-[#102a22]">
           <Market me={social.me} onChat={onChat} />
         </div>
       )}
