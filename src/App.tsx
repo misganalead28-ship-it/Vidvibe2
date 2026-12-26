@@ -399,6 +399,7 @@ export default function App() {
               {tab === 'home' && (
                 <FeedView
                   onProfile={(id) => (me ? setView(id) : cloud.login())}
+                  onChat={(id) => (me ? setChat(id) : cloud.login())}
                   query={query}
                   setQuery={setQuery}
                   social={{ ...social, follows, me }}

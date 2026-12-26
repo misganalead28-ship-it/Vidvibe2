@@ -233,3 +233,51 @@ export interface HypermarketOrder {
   updated: number;
 }
 
+export type ListingType = 'sell' | 'buy';
+
+export type ListingStatus = 'pending' | 'approved';
+
+export interface ListingDoc {
+  id: string;
+  uid: string;
+  sellerName: string;
+  type: ListingType;
+  title: string;
+  price: number;
+  area: string;
+  desc: string;
+  photo: string;
+  status: ListingStatus;
+  created: number;
+}
+
+export interface NewListingInput {
+  type: ListingType;
+  title: string;
+  price: string;
+  area: string;
+  desc: string;
+  file: File | null;
+}
+
+export type OrderStatus = 'new' | 'accepted' | 'delivered' | 'completed' | 'cancelled';
+
+export interface OrderDoc {
+  id: string;
+  listingId: string;
+  title: string;
+  qty: number;
+  total: number;
+  fee: number;
+  feePaid: boolean;
+  address: string;
+  phone: string;
+  buyer: string;
+  seller: string;
+  buyerName: string;
+  sellerName: string;
+  members: string[];
+  createdBy: string;
+  status: OrderStatus;
+  created: number;
+}

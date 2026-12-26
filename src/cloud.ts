@@ -34,7 +34,10 @@ import type {
   LiveMessageDoc,
   LiveRoomDoc,
   LiveSignalDoc,
+  ListingDoc,
   MessageDoc,
+  NewListingInput,
+  OrderDoc,
   PersonProfile,
   PostDoc,
   PublishPayload,
@@ -922,4 +925,146 @@ export const updateHypermarketOrder = async (
   }
 };
 
+const sortNewest = <T extends { created: number }>(list: T[]): T[] =>
+  [...list].sort((a, b) => b.created - a.created);
+
+export const isAdmin = async (uid: string): Promise<boolean> =>
+  (await getDoc(doc(db, 'admins', uid))).exists();
+
+export const watchListings = (
+  uid: string | undefined,
+  admin: boolean,
+  cb: (items: ListingDoc[]) => void,
+  onError?: (err: unknown) => void
+) => {
+  const col = collection(db, 'listings');
+  if (admin) {
+    return onSnapshot(
+      col,
+      (snap) =>
+        cb(
+          sortNewest(
+            snap.docs.map((d) => ({
+              id: d.id,
+              ...(d.data() as Omit<ListingDoc, 'id'>),
+            }))
+          )
+        ),
+      onError
+    );
+  }
+  const buckets: ListingDoc[][] = [[], []];
+  const queries = [query(col, where('status', '==', 'approved'))];
+  if (uid) queries.push(query(col, where('uid', '==', uid)));
+  const unsubs = queries.map((qRef, idx) =>
+    onSnapshot(
+      qRef,
+      (snap) => {
+        buckets[idx] = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<ListingDoc, 'id'>),
+        }));
+        const merged = new Map<string, ListingDoc>();
+        for (const item of buckets.flat()) merged.set(item.id, item);
+        cb(sortNewest(Array.from(merged.values())));
+      },
+      onError
+    )
+  );
+  return () => unsubs.forEach((fn) => fn());
+};
+
+export const watchOrders = (
+  uid: string,
+  admin: boolean,
+  cb: (orders: OrderDoc[]) => void,
+  onError?: (err: unknown) => void
+) => {
+  const col = collection(db, 'orders');
+  const target = admin ? col : query(col, where('members', 'array-contains', uid));
+  return onSnapshot(
+    target,
+    (snap) =>
+      cb(
+        sortNewest(
+          snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<OrderDoc, 'id'>),
+          }))
+        )
+      ),
+    onError
+  );
+};
+
+export const addListing = async ({
+  file,
+  type,
+  title,
+  price,
+  area,
+  desc,
+}: NewListingInput): Promise<void> => {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Please sign in first.');
+  const photo = file ? await uploadImage(file) : '';
+  await addDoc(collection(db, 'listings'), {
+    uid: user.uid,
+    sellerName: user.displayName || 'User',
+    type,
+    title: title.trim(),
+    price: +price,
+    area: area.trim(),
+    desc: desc.trim(),
+    photo,
+    status: 'pending',
+    created: Date.now(),
+  });
+};
+
+export const approveListing = (id: string) =>
+  updateDoc(doc(db, 'listings', id), { status: 'approved' });
+
+export const removeListing = (id: string) => deleteDoc(doc(db, 'listings', id));
+
+export const placeOrder = (
+  item: ListingDoc,
+  qty: number,
+  address: string,
+  phone: string,
+  rate: number
+) => {
+  const user = auth.currentUser;
+  if (!user) return Promise.reject(new Error('Please sign in first.'));
+  const meName = user.displayName || 'User';
+  const isBuyReq = item.type === 'buy';
+  const buyer = isBuyReq ? item.uid : user.uid;
+  const seller = isBuyReq ? user.uid : item.uid;
+  const total = item.price * qty;
+  return addDoc(collection(db, 'orders'), {
+    listingId: item.id,
+    title: item.title,
+    qty,
+    total,
+    fee: Math.round(total * rate * 100) / 100,
+    feePaid: false,
+    address,
+    phone,
+    buyer,
+    seller,
+    buyerName: isBuyReq ? item.sellerName : meName,
+    sellerName: isBuyReq ? meName : item.sellerName,
+    members: [buyer, seller],
+    createdBy: user.uid,
+    status: 'new',
+    created: Date.now(),
+  });
+};
+
+export const updateOrder = (
+  id: string,
+  patch: Partial<Pick<OrderDoc, 'status' | 'feePaid'>>
+) => updateDoc(doc(db, 'orders', id), patch);
+
 export type { User };
+

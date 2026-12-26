@@ -4,7 +4,7 @@ import { trackUrl } from '../music';
 import * as cloud from '../cloud';
 import type { FeedPost } from '../types';
 import { TextLayer } from './TextLayer';
-import { HypermarketView } from './HypermarketView';
+import Market from './Market';
 
 interface ActionProps {
   label: string;
@@ -300,6 +300,7 @@ function Slide({
 
 interface FeedProps {
   onProfile: (uid: string) => void;
+  onChat: (uid: string) => void;
   query: string | null;
   setQuery: (q: string | null) => void;
   social: { saved: string[]; follows: string[]; me: cloud.User | null };
@@ -314,6 +315,7 @@ interface FeedProps {
 
 export function FeedView({
   onProfile,
+  onChat,
   query,
   setQuery,
   social,
@@ -463,11 +465,9 @@ export function FeedView({
       </div>
 
       {mode === 'shop' && (
-        <HypermarketView
-          me={social.me}
-          marketVideos={videos.filter((v) => v.cat === 'Market')}
-          toast={toast}
-        />
+        <div className="absolute inset-0 z-20 overflow-y-auto bg-slate-900 pt-14 text-[#1d1b22]">
+          <Market me={social.me} onChat={onChat} />
+        </div>
       )}
 
       {query !== null && (
