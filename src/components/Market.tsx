@@ -143,6 +143,7 @@ export default function Market({
   const [dbAdmin, setDbAdmin] = useState(false);
   const admin = dbAdmin || cloud.isMarketAdmin(me);
   const [form, setForm] = useState<NewListingInput | null>(null);
+  const [postRole, setPostRole] = useState<ListingType | ''>('');
   const [deal, setDeal] = useState<DealDraft | null>(null);
   const [openedDealId, setOpenedDealId] = useState('');
   const [activeVideo, setActiveVideo] = useState<FeedPost | null>(null);
@@ -282,6 +283,10 @@ export default function Market({
 
   const post = () => {
     if (!form) return;
+    if (!postRole) {
+      setError('እባክዎ መጀመሪያ «ሻጭ» ወይም «ገዢ» መሆንዎን ይምረጡ።');
+      return;
+    }
     if (
       !form.title.trim() ||
       !(Number.isInteger(+form.price) && +form.price > 0) ||
@@ -292,8 +297,9 @@ export default function Market({
       return;
     }
     run(async () => {
-      await cloud.addListing(form);
+      await cloud.addListing({ ...form, type: postRole });
       setForm(null);
+      setPostRole('');
       setTab('mine');
       setNotice('ልጥፍዎ ተልኳል።');
     });
@@ -870,6 +876,7 @@ export default function Market({
                     cloud.login();
                     return;
                   }
+                  setPostRole('');
                   setForm(
                     form
                       ? null
@@ -897,6 +904,7 @@ export default function Market({
                   type="button"
                   onClick={() => {
                     setForm(null);
+                    setPostRole('');
                     setDeal(null);
                     setError('');
                     if (tab === 'admin') {
@@ -1003,6 +1011,77 @@ export default function Market({
         {form ? (
           <div className="aw-glass rounded-2xl p-4 space-y-3">
             <h3 className="text-base font-bold text-[#102a22]">አዲስ የገበያ ልጥፍ</h3>
+
+            {/* Explicit Buyer vs Seller Role Picker */}
+            <div className="space-y-1.5">
+              <p className="text-xs font-bold text-[#102a22]">
+                እርስዎ ማን ነዎት? <span className="text-[#983228]">*</span>
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  aria-pressed={postRole === 'sell'}
+                  onClick={() => {
+                    setPostRole('sell');
+                    setForm({ ...form, type: 'sell' });
+                    setError('');
+                  }}
+                  className={`rounded-xl p-2.5 border text-left transition ${
+                    postRole === 'sell'
+                      ? 'bg-[#0d4f3d] border-[#0d4f3d] text-white shadow-md ring-2 ring-[#d4af67]/70'
+                      : 'bg-white/75 border-[#0d4f3d]/25 text-[#102a22] hover:bg-white'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-sm font-extrabold">
+                      {form.category === 'house_rent' ? 'አከራይ' : 'ሻጭ'}
+                    </span>
+                    {postRole === 'sell' && <Check size={15} strokeWidth={3} />}
+                  </div>
+                  <p
+                    className={`text-[10px] leading-snug mt-0.5 ${
+                      postRole === 'sell' ? 'text-[#f0dca8]' : 'text-[#456359]'
+                    }`}
+                  >
+                    {form.category === 'house_rent'
+                      ? 'የማከራየው ቤት አለኝ'
+                      : 'የምሸጠው እቃ አለኝ'}
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  aria-pressed={postRole === 'buy'}
+                  onClick={() => {
+                    setPostRole('buy');
+                    setForm({ ...form, type: 'buy' });
+                    setError('');
+                  }}
+                  className={`rounded-xl p-2.5 border text-left transition ${
+                    postRole === 'buy'
+                      ? 'bg-[#983228] border-[#983228] text-white shadow-md ring-2 ring-[#d4af67]/70'
+                      : 'bg-white/75 border-[#983228]/25 text-[#102a22] hover:bg-white'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-sm font-extrabold">
+                      {form.category === 'house_rent' ? 'ተከራይ' : 'ገዢ'}
+                    </span>
+                    {postRole === 'buy' && <Check size={15} strokeWidth={3} />}
+                  </div>
+                  <p
+                    className={`text-[10px] leading-snug mt-0.5 ${
+                      postRole === 'buy' ? 'text-[#fde6c4]' : 'text-[#456359]'
+                    }`}
+                  >
+                    {form.category === 'house_rent'
+                      ? 'ቤት መከራየት እፈልጋለሁ'
+                      : 'መግዛት እፈልጋለሁ'}
+                  </p>
+                </button>
+              </div>
+            </div>
+
             <select
               aria-label="ምድብ"
               value={form.category}
@@ -1015,29 +1094,26 @@ export default function Market({
                 </option>
               ))}
             </select>
-            <select
-              aria-label="ዓይነት"
-              value={form.type}
-              onChange={(e) => setForm({ ...form, type: e.target.value as ListingType })}
-              className={field}
-            >
-              <option value="sell">
-                {form.category === 'house_rent'
-                  ? 'አከራይ፦ የማከራየው ቤት አለኝ'
-                  : 'ሻጭ፦ የምሸጠው አለኝ'}
-              </option>
-              <option value="buy">
-                {form.category === 'house_rent'
-                  ? 'ተከራይ፦ የምከራየው ቤት እፈልጋለሁ'
-                  : 'ገዢ፦ መግዛት የምፈልገው አለ'}
-              </option>
-            </select>
-            {renderInput(form, setForm, 'title', 'የዕቃው / የቤቱ / የመኪናው ስም', { maxLength: 60 })}
+            {renderInput(
+              form,
+              setForm,
+              'title',
+              postRole === 'buy'
+                ? 'የሚፈልጉት ዕቃ / ቤት / መኪና'
+                : 'የዕቃው / የቤቱ / የመኪናው ስም',
+              { maxLength: 60 }
+            )}
             {renderInput(
               form,
               setForm,
               'price',
-              form.category === 'house_rent' ? 'ወርሃዊ ኪራይ (ብር / ወር)' : 'ዋጋ (ብር)',
+              form.category === 'house_rent'
+                ? postRole === 'buy'
+                  ? 'የሚፈልጉት ወርሃዊ ኪራይ (ብር / ወር)'
+                  : 'ወርሃዊ ኪራይ (ብር / ወር)'
+                : postRole === 'buy'
+                ? 'በጀት / የሚፈልጉት ዋጋ (ብር)'
+                : 'ዋጋ (ብር)',
               {
                 type: 'number',
                 min: 1,
@@ -1066,7 +1142,17 @@ export default function Market({
               disabled={busy}
               className={`${goldBtn} w-full min-h-[44px] disabled:opacity-60`}
             >
-              {busy ? 'በመለጠፍ ላይ...' : 'ለጥፍ'}
+              {busy
+                ? 'በመለጠፍ ላይ...'
+                : postRole === 'sell'
+                ? form.category === 'house_rent'
+                  ? 'እንደ አከራይ ለጥፍ'
+                  : 'እንደ ሻጭ ለጥፍ'
+                : postRole === 'buy'
+                ? form.category === 'house_rent'
+                  ? 'እንደ ተከራይ ለጥፍ'
+                  : 'እንደ ገዢ ለጥፍ'
+                : 'ለጥፍ (ሻጭ / ገዢ ይምረጡ)'}
             </button>
           </div>
         ) : (

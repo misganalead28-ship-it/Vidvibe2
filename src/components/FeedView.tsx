@@ -566,39 +566,14 @@ export function FeedView({
   const [activeSlot, setActiveSlot] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [text, setText] = useState('');
-  const [ranked, setRanked] = useState<string[]>([]);
   const [cycles, setCycles] = useState(2);
 
   const q = (query || '').trim().toLowerCase();
-  const allIds = videos.map((v) => v.id).join();
 
-  useEffect(() => {
-    const likedCats = new Set(videos.filter((v) => v.liked).map((v) => v.cat));
-    const score = (v: FeedPost) =>
-      (v.mine && v.created && Date.now() - v.created < 600000 ? 1e9 : 0) +
-      (v.uid && social.follows.includes(v.uid) ? 1000 : 0) +
-      (likedCats.has(v.cat) ? 200 : 0) +
-      v.likes;
-    setRanked([...videos].sort((a, b) => score(b) - score(a)).map((v) => v.id));
-  }, [allIds, social.me?.uid]);
-
-  const orderedVideos = useMemo(() => {
-    if (!videos.length) return [];
-    const byId = new Map(videos.map((v) => [v.id, v]));
-    const seen = new Set<string>();
-    const out: FeedPost[] = [];
-    for (const id of ranked) {
-      const item = byId.get(id);
-      if (item && !seen.has(id)) {
-        seen.add(id);
-        out.push(item);
-      }
-    }
-    for (const v of videos) {
-      if (!seen.has(v.id)) out.push(v);
-    }
-    return out;
-  }, [videos, ranked]);
+  const orderedVideos = useMemo(
+    () => [...videos].sort((a, b) => (b.created || 0) - (a.created || 0)),
+    [videos]
+  );
 
   const list = orderedVideos.filter(
     (v) => mode !== 'following' || (!!v.uid && social.follows.includes(v.uid))

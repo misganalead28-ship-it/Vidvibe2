@@ -141,7 +141,9 @@ export function loadCachedPosts(): PostDoc[] {
     const raw = localStorage.getItem(POSTS_CACHE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as PostDoc[]) : [];
+    return Array.isArray(parsed)
+      ? [...(parsed as PostDoc[])].sort((a, b) => (b.created || 0) - (a.created || 0))
+      : [];
   } catch {
     return [];
   }
