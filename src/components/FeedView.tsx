@@ -302,11 +302,7 @@ function Slide({
                 {v.phone}
               </a>
             </div>
-          ) : (
-            <p className="text-xs text-amber-400 mt-1">
-              ግብይት በአስተዳደሩ በኩል ብቻ · 5% ኮሚሽን
-            </p>
-          )
+          ) : null
         ) : (
           v.phone && <p className="text-xs text-amber-400 mt-1">{v.phone}</p>
         )}

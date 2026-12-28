@@ -42,6 +42,7 @@ import type {
   PostDoc,
   PublishPayload,
 } from './types';
+import { isImageKitEnabled, uploadMediaToImageKit } from './imagekit';
 import { isSupabaseMediaEnabled, uploadMediaToSupabase } from './supabase';
 import { makeDealCode, maskContactText } from './contactMask';
 
@@ -251,10 +252,30 @@ async function uploadMedia(
   onProgress: (pct: number) => void,
   resourceType: 'image' | 'video' | 'auto' = 'auto',
   folder = 'posts'
-): Promise<{ secure_url: string; provider: 'supabase' | 'cloudinary' }> {
+): Promise<{ secure_url: string; provider: 'imagekit' | 'supabase' | 'cloudinary' }> {
+  const { filename } = makeUploadFilename(file, resourceType);
+  const uid = auth.currentUser?.uid || 'anon';
+
+  if (isImageKitEnabled() && auth.currentUser) {
+    try {
+      const idToken = await auth.currentUser.getIdToken();
+      const url = await uploadMediaToImageKit(
+        file,
+        filename,
+        `vidvibe/${folder}/${uid}`,
+        idToken,
+        onProgress
+      );
+      return { secure_url: url, provider: 'imagekit' };
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : 'ImageKit upload failed';
+      console.warn('VidVibe: ImageKit upload failed, falling back.', reason);
+      errorListener?.(`ImageKit: ${reason} — falling back to backup storage.`, 'imagekit-fallback');
+      onProgress(0);
+    }
+  }
+
   if (isSupabaseMediaEnabled()) {
-    const { filename } = makeUploadFilename(file, resourceType);
-    const uid = auth.currentUser?.uid || 'anon';
     try {
       const publicUrl = await uploadMediaToSupabase(file, `${folder}/${uid}/${filename}`, onProgress);
       return { secure_url: publicUrl, provider: 'supabase' };

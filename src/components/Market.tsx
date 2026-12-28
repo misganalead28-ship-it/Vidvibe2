@@ -5,7 +5,6 @@ import {
   Copy,
   Eye,
   EyeOff,
-  Lock,
   MessageCircle,
   Phone,
   Play,
@@ -17,7 +16,6 @@ import {
 } from 'lucide-react';
 import * as cloud from '../cloud';
 import {
-  hasDirectContactInfo,
   makeDealCode,
   maskAddress,
   maskContactText,
@@ -50,8 +48,8 @@ const goldBtn = 'aw-btn-gold px-4 py-2.5 rounded-xl text-sm font-bold whitespace
 const glassCard = 'aw-glass rounded-2xl p-4 space-y-2.5 text-sm';
 
 const STATUS: Record<OrderStatus, string> = {
-  new: 'አዲስ · የአስተዳደር ማረጋገጫ ይጠብቃል',
-  accepted: 'አስተዳደሩ አረጋግጧል · እየተሳለጠ',
+  new: 'አዲስ · በመጠባበቅ ላይ',
+  accepted: 'ተረጋግጧል · በሂደት ላይ',
   delivered: 'ርክክብ ተፈጽሟል',
   completed: 'ተጠናቋል',
   cancelled: 'ተሰርዟል',
@@ -382,7 +380,7 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
       await cloud.addListing(form);
       setForm(null);
       setTab('mine');
-      setNotice('ልጥፍዎ ተልኳል። ስልክ ቁጥርዎ ለአስተዳደሩ ብቻ ተመዝግቧል።');
+      setNotice('ልጥፍዎ ተልኳል።');
     });
   };
 
@@ -428,7 +426,7 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
         createdBy: myUid,
         status: 'new',
         dealCode: makeDealCode(),
-        adminNote: 'ትዕዛዝዎ ተመዝግቧል። የአለታ ወንዶ አስተዳደር ከሁለቱም ወገኖች ጋር በመነጋገር ግብይቱን ያሳልጣል።',
+        adminNote: '',
         contactsReleased: false,
         created: Date.now(),
         sample: true,
@@ -436,7 +434,7 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
       setSampleDeals((prev) => [previewOrder, ...prev]);
       setDeal(null);
       setError('');
-      setNotice('የምሳሌ ትዕዛዝዎ በ «ግብይቶች» ውስጥ ተመዝግቧል — መገናኛ መረጃዎ ተደብቋል።');
+      setNotice('የምሳሌ ትዕዛዝዎ በ «ግብይቶች» ውስጥ ተመዝግቧል።');
       setTab('deals');
       return;
     }
@@ -445,7 +443,7 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
       await cloud.placeOrder(deal.item, qty, deal.address.trim(), deal.phone.trim(), RATE);
       setDeal(null);
       setTab('deals');
-      setNotice('ትዕዛዝዎ ተልኳል። ስልክና አድራሻዎ ተደብቆ አስተዳደሩ ግብይቱን ያሳልጣል።');
+      setNotice('ትዕዛዝዎ ተልኳል።');
     });
   };
 
@@ -744,29 +742,26 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
               </div>
             </div>
           </div>
-        ) : (
+        ) : canSeeContacts ? (
           <div className="rounded-xl bg-white/55 border border-[#0d4f3d]/15 px-3 py-2 space-y-1">
             <p className="text-[11px] font-bold text-[#0d4f3d] flex items-center gap-1.5">
-              {canSeeContacts ? <ShieldCheck size={13} /> : <Lock size={13} />}
-              <span>
-                {canSeeContacts ? 'በአስተዳደሩ የተገለጸ መገናኛ' : 'የመገናኛ መረጃ ተደብቋል'}
-              </span>
+              <ShieldCheck size={13} />
+              <span>የመገናኛ መረጃ</span>
             </p>
             <p className="text-xs text-[#234339] break-words tabular-nums">
-              {canSeeContacts ? (
-                <span className="select-all">
-                  {o.address} ·{' '}
-                  {selling
-                    ? resolvedPhones.buyerPhone || o.phone
-                    : resolvedPhones.sellerPhone || o.phone}
-                </span>
-              ) : (
-                <>
-                  {maskAddress(o.address)} · {maskPhone(o.phone)}
-                </>
-              )}
+              <span className="select-all">
+                {o.address} ·{' '}
+                {selling
+                  ? resolvedPhones.buyerPhone || o.phone
+                  : resolvedPhones.sellerPhone || o.phone}
+              </span>
             </p>
           </div>
+        ) : (
+          <p className="text-xs text-[#456359] tabular-nums">
+            {maskAddress(o.address) ? `${maskAddress(o.address)} · ` : ''}
+            {maskPhone(o.phone)}
+          </p>
         )}
 
         {/* Platform Facilitation Update Note */}
@@ -825,18 +820,22 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
         )}
 
         <div className="pt-2 border-t aw-divider flex items-center justify-between gap-2 flex-wrap">
-          <p className="text-xs text-[#456359] tabular-nums">
-            የአስተዳደር ኮሚሽን (5% ከሻጩ)፦ {formatBirr(o.fee)} ብር{' '}
-            {o.feePaid ? '· ✓ ተከፍሏል' : ''}
-          </p>
+          {admin ? (
+            <p className="text-xs text-[#456359] tabular-nums">
+              የአስተዳደር ኮሚሽን (5% ከሻጩ)፦ {formatBirr(o.fee)} ብር{' '}
+              {o.feePaid ? '· ✓ ተከፍሏል' : ''}
+            </p>
+          ) : (
+            <span />
+          )}
           <div className="flex flex-wrap items-center gap-2">
             {/* Admin-led facilitation actions */}
             {admin && o.status === 'new' && move('accepted', 'አረጋግጥና አሳልጥ')}
             {admin && o.status === 'accepted' && move('delivered', 'ርክክብ ተፈጽሟል')}
             {admin && o.status === 'delivered' && move('completed', 'ግብይቱን አጠናቅቅ')}
             {admin && o.status === 'cancelled' && move('new', 'ወደ አዲስ መልስ')}
-            {/* Sample preview allows testing the buyer/admin steps */}
-            {o.sample && !admin && o.status === 'new' && move('accepted', 'አስተዳደር አረጋገጠ (ምሳሌ)')}
+            {/* Sample preview allows testing the steps */}
+            {o.sample && !admin && o.status === 'new' && move('accepted', 'ቀጣይ ደረጃ (ምሳሌ)')}
             {o.sample && !admin && o.status === 'accepted' && move('delivered', 'ርክክብ ተፈጸመ (ምሳሌ)')}
             {/* Buyer confirms receipt to complete deal */}
             {!admin && party && !selling && o.status === 'delivered' && move('completed', 'ተረክቤያለሁ')}
@@ -848,11 +847,6 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
               >
                 ሰርዝ
               </button>
-            )}
-            {!admin && party && (
-              <span className="text-[11px] font-medium text-[#3b5b50]">
-                ግንኙነት በአስተዳደሩ በኩል ብቻ
-              </span>
             )}
             {o.sample && (
               <button
@@ -978,9 +972,6 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
             <p className="text-[#f5e5b6] font-medium">
               ቤት · መኪና · ያገለገሉ ዕቃዎች · የቤት ኪራይ
             </p>
-            <p className="tabular-nums text-white/85">
-              መገናኛ መረጃ ይደበቃል · በአስተዳደሩ በኩል · 5% ኮሚሽን
-            </p>
           </div>
         </div>
 
@@ -1063,19 +1054,11 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
               }
             )}
             {renderInput(form, setForm, 'area', 'ሰፈር / ቀበሌ', { maxLength: 60 })}
-            {renderInput(form, setForm, 'phone', 'ስልክ ቁጥር (ለአስተዳደሩ ብቻ)', {
+            {renderInput(form, setForm, 'phone', 'ስልክ ቁጥር', {
               inputMode: 'tel',
               maxLength: 15,
             })}
-            <p className="text-[11px] text-[#3b5b50] leading-relaxed -mt-1">
-              ስልክ ቁጥርዎ ለሌሎች ተጠቃሚዎች አይታይም፤ የአለታ ወንዶ አስተዳደር ብቻ ግብይቱን ለማሳለጥ ይጠቀምበታል።
-            </p>
-            {renderInput(form, setForm, 'desc', 'መግለጫ (ስልክ / ሊንክ አይጻፉ)', { maxLength: 200 })}
-            {(hasDirectContactInfo(form.title) || hasDirectContactInfo(form.desc)) && (
-              <p className="text-xs font-semibold text-[#983228] leading-relaxed">
-                ስልክ ቁጥር፣ ኢሜይል፣ ሊንክ ወይም @username በራስ-ሰር ይደበቃል። ሁሉም ግብይቶች በአስተዳደሩ በኩል ይከናወናሉ።
-              </p>
-            )}
+            {renderInput(form, setForm, 'desc', 'መግለጫ', { maxLength: 200 })}
             <input
               type="file"
               accept="image/*"
@@ -1084,7 +1067,7 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
               className={field}
             />
             <p className="text-xs text-[#3b594f] leading-relaxed">
-              አስተዳዳሪው ሲያጸድቅ ይታያል። መገናኛ መረጃዎ ከተጠቃሚዎች ተደብቆ ግብይቱ በአስተዳደሩ በኩል ይሳለጣል (5% ኮሚሽን)።
+              ልጥፍዎ ከተረጋገጠ በኋላ በገበያው ላይ ይታያል።
             </p>
             <button
               type="button"
@@ -1614,14 +1597,14 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
                       ) : (
                         <p className="text-xs text-[#456359]">
                           {i.uid === me?.uid
-                            ? `${i.sellerName}${i.phone ? ` · የእርስዎ ስልክ (ለአስተዳደሩ ብቻ)፦ ${i.phone}` : ''}`
+                            ? `${i.sellerName}${i.phone ? ` · ${i.phone}` : ''}`
                             : i.type === 'sell'
                             ? i.category === 'house_rent'
-                              ? 'የተረጋገጠ አከራይ · ስልክ በአስተዳደሩ የተደበቀ'
-                              : 'የተረጋገጠ ሻጭ · ስልክ በአስተዳደሩ የተደበቀ'
+                              ? 'የተረጋገጠ አከራይ'
+                              : 'የተረጋገጠ ሻጭ'
                             : i.category === 'house_rent'
-                            ? 'የተረጋገጠ ተከራይ · ስልክ በአስተዳደሩ የተደበቀ'
-                            : 'የተረጋገጠ ገዢ · ስልክ በአስተዳደሩ የተደበቀ'}
+                            ? 'የተረጋገጠ ተከራይ'
+                            : 'የተረጋገጠ ገዢ'}
                         </p>
                       )}
 
@@ -1689,26 +1672,16 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
                           {renderInput(deal, setDeal, 'address', 'አድራሻ (ሰፈር / ምልክት)', {
                             maxLength: 120,
                           })}
-                          {renderInput(deal, setDeal, 'phone', 'የእርስዎ ስልክ ቁጥር (ለአስተዳደሩ ብቻ)', {
+                          {renderInput(deal, setDeal, 'phone', 'ስልክ ቁጥር', {
                             inputMode: 'tel',
                             maxLength: 15,
                           })}
-                          <p className="text-[11px] text-[#3b5b50] leading-relaxed">
-                            ስልክ ቁጥርዎና ዝርዝር አድራሻዎ ለሌላኛው ወገን አይታይም፤ የአለታ ወንዶ አስተዳደር ብቻ አግኝቶዎት ግብይቱን ያሳልጣል።
-                          </p>
                           <div className="flex items-center justify-between text-xs text-[#28463c] tabular-nums">
                             <span>
                               ጠቅላላ{isRent ? ` (${+deal.qty || 0} ወር)` : ''}፦{' '}
                               <b className="text-sm text-[#0d4f3d]">
                                 {formatBirr(i.price * (+deal.qty || 0))} ብር
                               </b>
-                            </span>
-                            <span>
-                              ኮሚሽን (5%)፦{' '}
-                              {formatBirr(
-                                Math.round(i.price * (+deal.qty || 0) * RATE * 100) / 100
-                              )}{' '}
-                              ብር
                             </span>
                           </div>
                           <button
@@ -1717,7 +1690,7 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
                             disabled={busy}
                             className={`${goldBtn} w-full min-h-[44px] disabled:opacity-60`}
                           >
-                            በአስተዳደሩ በኩል አረጋግጥ
+                            ትዕዛዝ አረጋግጥ
                           </button>
                         </div>
                       )}
@@ -1791,11 +1764,6 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
                     </p>
                   )}
                 </div>
-                {!admin && (
-                  <p className="text-[11px] font-semibold text-[#f0dca8] shrink-0 text-right max-w-[140px]">
-                    በአስተዳደሩ በኩል ይገናኙ
-                  </p>
-                )}
               </div>
               {admin && (
                 <div className="flex flex-wrap items-center gap-2">

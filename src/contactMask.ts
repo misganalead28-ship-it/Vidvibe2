@@ -1,4 +1,4 @@
-const MASK_TOKEN = '[በአስተዳደሩ የተደበቀ]';
+const MASK_TOKEN = '';
 
 // Matches emails, URLs, Telegram/WhatsApp links, @handles, and Ethiopian/international phone patterns.
 const EMAIL_RE = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
@@ -23,11 +23,13 @@ export function maskContactText(text: string): string {
   return text
     .replace(EMAIL_RE, MASK_TOKEN)
     .replace(URL_RE, MASK_TOKEN)
-    .replace(HANDLE_RE, `$1${MASK_TOKEN}`)
+    .replace(HANDLE_RE, '$1')
     .replace(PHONE_RE, (match) => {
       const digits = match.replace(/\D/g, '');
       return digits.length >= 8 ? MASK_TOKEN : match;
-    });
+    })
+    .replace(/\s{2,}/g, ' ')
+    .trim();
 }
 
 export function maskPhone(phone: string): string {
@@ -40,12 +42,12 @@ export function maskPhone(phone: string): string {
 
 export function maskAddress(address: string): string {
   const clean = (address || '').trim();
-  if (!clean) return 'በአስተዳደሩ የተያዘ አድራሻ';
+  if (!clean) return '';
   const firstPart = clean.split(/[,፣·/]/)[0]?.trim() || '';
   if (!firstPart || firstPart.length > 18 || hasDirectContactInfo(firstPart)) {
-    return 'በአስተዳደሩ የተያዘ አድራሻ';
+    return '';
   }
-  return `${firstPart} · ዝርዝሩ በአስተዳደሩ የተደበቀ`;
+  return firstPart;
 }
 
 export function makeDealCode(seed?: string): string {
