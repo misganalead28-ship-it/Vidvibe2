@@ -1,5 +1,20 @@
 import { useEffect, useState, type InputHTMLAttributes } from 'react';
-import { ArrowLeft, Eye, EyeOff, Lock, Play, Plus, Search, ShieldCheck, Store, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  Check,
+  Copy,
+  Eye,
+  EyeOff,
+  Lock,
+  MessageCircle,
+  Phone,
+  Play,
+  Plus,
+  Search,
+  ShieldCheck,
+  Store,
+  X,
+} from 'lucide-react';
 import * as cloud from '../cloud';
 import {
   hasDirectContactInfo,
@@ -72,8 +87,16 @@ const CATEGORY_LABEL: Record<MarketCategory, string> = {
 };
 
 const isPhone = (s: string) => /^\+?[\d\s-]{9,}$/.test(s);
+const telHref = (s: string) => `tel:${s.replace(/[^\d+]/g, '')}`;
 const sum = (list: OrderDoc[]) => list.reduce((n, o) => n + (o.fee || 0), 0).toFixed(2);
 const formatBirr = (n: number) => n.toLocaleString('en-US');
+
+const ADMIN_NOTE_TEMPLATES = [
+  'ደውለን አረጋግጠናል · በሂደት ላይ',
+  'የመገናኛ ቀጠሮ ተይዟል',
+  'ክፍያ በመጠባበቅ ላይ',
+  'ርክክብ ተዘጋጅቷል',
+];
 
 const SAMPLE_LISTINGS: (ListingDoc & { sample: true })[] = [
   {
@@ -86,6 +109,7 @@ const SAMPLE_LISTINGS: (ListingDoc & { sample: true })[] = [
     price: 8500000,
     area: 'ቦኩሌ ቀበሌ',
     desc: 'ሙሉ ግቢ፣ ካርታ ያለው፣ ለመኖሪያ እና ለኢንቨስትመንት ምቹ የሆነ ዘመናዊ ቤት።',
+    phone: '+251 91 200 1101',
     photo: houseSaleImg,
     status: 'approved',
     created: 1700000008000,
@@ -101,6 +125,7 @@ const SAMPLE_LISTINGS: (ListingDoc & { sample: true })[] = [
     price: 4900000,
     area: 'መሀል ከተማ',
     desc: 'ንጹህ የቤት መኪና፣ ያለምንም አደጋ፣ ሰርቪስ የተደረገ፣ ለሽያጭ ዝግጁ።',
+    phone: '+251 91 200 1102',
     photo: carSaleImg,
     status: 'approved',
     created: 1700000007000,
@@ -116,6 +141,7 @@ const SAMPLE_LISTINGS: (ListingDoc & { sample: true })[] = [
     price: 14000,
     area: 'ዳላ ቀበሌ',
     desc: 'ውሃና መብራት ያለው፣ ሰፊ ሳሎንና በረንዳ ያለው፣ ለመግባት ዝግጁ የሆነ ቤት።',
+    phone: '+251 91 200 1103',
     photo: houseRentImg,
     status: 'approved',
     created: 1700000006000,
@@ -131,6 +157,7 @@ const SAMPLE_LISTINGS: (ListingDoc & { sample: true })[] = [
     price: 32000,
     area: 'አራዳ ሰፈር',
     desc: 'ለአጭር ጊዜ ያገለገለ፣ ምንም ስብራት የሌለው ንጹህ የሳሎን ሶፋ ስብስብ።',
+    phone: '+251 91 200 1104',
     photo: usedGoodsImg,
     status: 'approved',
     created: 1700000005000,
@@ -146,6 +173,7 @@ const SAMPLE_LISTINGS: (ListingDoc & { sample: true })[] = [
     price: 28500,
     area: 'ሆስፒታል ሰፈር',
     desc: 'በጥሩ ሁኔታ የሚሰሩ፣ ለትምህርትና ለሥራ ተስማሚ ያገለገሉ ኤሌክትሮኒክሶች።',
+    phone: '+251 91 200 1105',
     photo: usedElectronicsImg,
     status: 'approved',
     created: 1700000004000,
@@ -161,6 +189,7 @@ const SAMPLE_LISTINGS: (ListingDoc & { sample: true })[] = [
     price: 10000,
     area: 'መሀል ከተማ',
     desc: 'ለቤተሰብ የሚሆን ንጹህ ባለ 1 ወይም 2 መኝታ የግቢ ቤት በወር እስከ 10,000 ብር።',
+    phone: '+251 91 200 1106',
     photo: rentCottageImg,
     status: 'approved',
     created: 1700000003000,
@@ -176,6 +205,7 @@ const SAMPLE_LISTINGS: (ListingDoc & { sample: true })[] = [
     price: 3500000,
     area: 'ቦኩሌ ቀበሌ',
     desc: 'ለግል አገልግሎት የሚሆን ንጹህ ቶዮታ ኮሮላ ወይም ቪትዝ መግዛት እፈልጋለሁ።',
+    phone: '+251 91 200 1107',
     photo: carSaleImg,
     status: 'approved',
     created: 1700000002000,
@@ -191,6 +221,7 @@ const SAMPLE_LISTINGS: (ListingDoc & { sample: true })[] = [
     price: 25000,
     area: 'አራዳ ሰፈር',
     desc: 'በጥሩ ሁኔታ ላይ ያለ ፍሪጅ፣ ሶፋ ወይም የወጥ ቤት ዕቃ የሚሸጥ ካለ ያናግረኝ።',
+    phone: '+251 91 200 1108',
     photo: usedGoodsImg,
     status: 'approved',
     created: 1700000001000,
@@ -199,6 +230,8 @@ const SAMPLE_LISTINGS: (ListingDoc & { sample: true })[] = [
 ];
 
 type MarketTab = 'sell' | 'buy' | 'deals' | 'mine' | 'admin';
+type AdminView = 'deals' | 'listings' | 'videos';
+type AdminDealFilter = 'all' | 'new' | 'active' | 'completed' | 'unpaid';
 
 type DisplayListing = ListingDoc & { sample?: boolean };
 type DisplayOrder = OrderDoc & { sample?: boolean };
@@ -230,6 +263,11 @@ function loadSampleDeals(): DisplayOrder[] {
 
 export default function Market({ me, onChat, onBack, videos = [] }: MarketProps) {
   const [tab, setTab] = useState<MarketTab>('sell');
+  const [adminView, setAdminView] = useState<AdminView>('deals');
+  const [adminDealFilter, setAdminDealFilter] = useState<AdminDealFilter>('all');
+  const [adminListingFilter, setAdminListingFilter] = useState<'pending' | 'approved'>('pending');
+  const [adminQuery, setAdminQuery] = useState('');
+  const [copiedKey, setCopiedKey] = useState('');
   const [catFilter, setCatFilter] = useState<'all' | MarketCategory>('all');
   const [items, setItems] = useState<ListingDoc[]>([]);
   const [deals, setDeals] = useState<OrderDoc[]>([]);
@@ -245,6 +283,15 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
   const [notice, setNotice] = useState('');
 
   const myUid = me?.uid || 'guest-preview';
+
+  const copyText = (key: string, value: string) => {
+    if (!value) return;
+    navigator.clipboard?.writeText(value).catch(() => {});
+    setCopiedKey(key);
+    window.setTimeout(() => {
+      setCopiedKey((prev) => (prev === key ? '' : prev));
+    }, 1800);
+  };
 
   const fail = (e: unknown) => {
     const err = e as { code?: string; message?: string };
@@ -325,16 +372,17 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
     if (
       !form.title.trim() ||
       !(Number.isInteger(+form.price) && +form.price > 0) ||
-      !form.area.trim()
+      !form.area.trim() ||
+      !isPhone(form.phone.trim())
     ) {
-      setError('ስም፣ ዋጋ (ሙሉ ቁጥር) እና ሰፈር ያስገቡ።');
+      setError('ስም፣ ዋጋ (ሙሉ ቁጥር)፣ ሰፈር እና ትክክለኛ ስልክ ቁጥር ያስገቡ።');
       return;
     }
     run(async () => {
       await cloud.addListing(form);
       setForm(null);
       setTab('mine');
-      setNotice('ልጥፍዎ ተልኳል። አስተዳዳሪው ሲያጸድቀው ይታያል።');
+      setNotice('ልጥፍዎ ተልኳል። ስልክ ቁጥርዎ ለአስተዳደሩ ብቻ ተመዝግቧል።');
     });
   };
 
@@ -357,6 +405,8 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
       const buyer = isBuyReq ? deal.item.uid : myUid;
       const seller = isBuyReq ? myUid : deal.item.uid;
       const total = deal.item.price * qty;
+      const cleanPhone = deal.phone.trim();
+      const posterPhone = (deal.item.phone || '').trim();
       const previewOrder: DisplayOrder = {
         id: `sample-order-${Date.now()}`,
         listingId: deal.item.id,
@@ -366,7 +416,10 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
         fee: Math.round(total * RATE * 100) / 100,
         feePaid: false,
         address: deal.address.trim(),
-        phone: deal.phone.trim(),
+        phone: cleanPhone,
+        buyerPhone: isBuyReq ? posterPhone : cleanPhone,
+        sellerPhone: isBuyReq ? cleanPhone : posterPhone,
+        sellerArea: isBuyReq ? deal.address.trim() : deal.item.area || '',
         buyer,
         seller,
         buyerName: isBuyReq ? deal.item.sellerName : meName,
@@ -431,14 +484,79 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
     ...SAMPLE_LISTINGS,
   ];
 
-  const sellerCount = combinedApproved.filter((i) => i.type === 'sell').length;
-  const buyerCount = combinedApproved.filter((i) => i.type === 'buy').length;
+  const listingById = new Map<string, DisplayListing>();
+  for (const l of [...items, ...SAMPLE_LISTINGS]) listingById.set(l.id, l);
+
+  const pendingListings = items.filter((i) => i.status !== 'approved');
+  const approvedRealListings = items.filter((i) => i.status === 'approved');
+
+  const resolveOrderPhones = (o: DisplayOrder) => {
+    const linked = listingById.get(o.listingId);
+    const linkedPhone = (linked?.phone || '').trim();
+    const isBuyReq = linked?.type === 'buy';
+    const buyerPhone =
+      (o.buyerPhone || '').trim() ||
+      (o.createdBy === o.buyer ? o.phone : isBuyReq ? linkedPhone : '');
+    const sellerPhone =
+      (o.sellerPhone || '').trim() ||
+      (o.createdBy === o.seller ? o.phone : !isBuyReq ? linkedPhone : '');
+    const sellerArea = (o.sellerArea || '').trim() || linked?.area || '';
+    return {
+      buyerPhone: buyerPhone || '',
+      sellerPhone: sellerPhone || '',
+      sellerArea,
+    };
+  };
+
+  const renderContactActions = (
+    copyKey: string,
+    phone: string,
+    chatUid?: string,
+    canChat = false,
+    accent: 'green' | 'red' = 'green'
+  ) => (
+    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+      {phone && (
+        <>
+          <a
+            href={telHref(phone)}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0d4f3d] text-white text-[11px] font-bold"
+          >
+            <Phone size={11} />
+            <span>ደውል</span>
+          </a>
+          <button
+            type="button"
+            onClick={() => copyText(copyKey, phone)}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/80 border border-[#0d4f3d]/20 text-[#0d4f3d] text-[11px] font-bold"
+          >
+            {copiedKey === copyKey ? <Check size={11} /> : <Copy size={11} />}
+            <span>{copiedKey === copyKey ? 'ተቀድቷል' : 'ቅዳ'}</span>
+          </button>
+        </>
+      )}
+      {canChat && chatUid && (
+        <button
+          type="button"
+          onClick={() => onChat(chatUid)}
+          className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border ${
+            accent === 'red'
+              ? 'border-[#983228]/30 text-[#983228] bg-[#fff5f4]'
+              : 'border-[#0d4f3d]/25 text-[#0d4f3d] bg-white/80'
+          }`}
+        >
+          <MessageCircle size={11} />
+          <span>መልእክት</span>
+        </button>
+      )}
+    </div>
+  );
 
   const shown: DisplayListing[] =
     tab === 'mine'
       ? items.filter((i) => i.uid === me?.uid)
       : tab === 'admin'
-      ? items.filter((i) => i.status !== 'approved')
+      ? []
       : combinedApproved.filter((i) => i.type === tab && matches(i));
 
   const tabs: [MarketTab, string][] = [
@@ -454,6 +572,39 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
     o.sample ? o.createdBy === myUid || o.members.includes(myUid) : !!me && o.members.includes(me.uid)
   );
   const done = deals.filter((o) => o.status === 'completed');
+  const newDealsCount = deals.filter((o) => o.status === 'new').length;
+  const activeDealsCount = deals.filter((o) => o.status === 'accepted' || o.status === 'delivered').length;
+
+  const adminQ = adminQuery.trim().toLowerCase();
+  const filteredAdminDeals = deals.filter((o) => {
+    const statusOk =
+      adminDealFilter === 'all' ||
+      (adminDealFilter === 'new' && o.status === 'new') ||
+      (adminDealFilter === 'active' && (o.status === 'accepted' || o.status === 'delivered')) ||
+      (adminDealFilter === 'completed' && o.status === 'completed') ||
+      (adminDealFilter === 'unpaid' && o.status === 'completed' && !o.feePaid);
+    if (!statusOk) return false;
+    if (!adminQ) return true;
+    const phones = resolveOrderPhones(o);
+    const code = o.dealCode || makeDealCode(o.id);
+    return `${code} ${o.title} ${o.buyerName} ${o.sellerName} ${o.phone} ${phones.buyerPhone} ${phones.sellerPhone} ${o.address}`
+      .toLowerCase()
+      .includes(adminQ);
+  });
+
+  const filteredAdminListings = (
+    adminListingFilter === 'pending' ? pendingListings : approvedRealListings
+  ).filter((i) => {
+    if (!adminQ) return true;
+    return `${i.title} ${i.sellerName} ${i.area} ${i.phone || ''} ${i.desc}`
+      .toLowerCase()
+      .includes(adminQ);
+  });
+
+  const filteredAdminVideos = videos.filter((v) => {
+    if (!adminQ) return true;
+    return `${v.creator} ${v.caption} ${v.phone || ''}`.toLowerCase().includes(adminQ);
+  });
 
   const dealCard = (o: DisplayOrder) => {
     const viewerUid = o.sample ? myUid : me?.uid || '';
@@ -464,6 +615,7 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
     const stepIdx = STEP_INDEX[o.status];
     const draftNote =
       adminNoteDrafts[o.id] !== undefined ? adminNoteDrafts[o.id] : o.adminNote || '';
+    const resolvedPhones = resolveOrderPhones(o);
 
     const sellerLabel =
       canSeeContacts || selling ? o.sellerName : `የተረጋገጠ ሻጭ (${code})`;
@@ -494,7 +646,8 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
               {o.sample ? ' · ምሳሌ' : ''}
             </p>
             <p className="font-bold text-[#102a22] leading-snug">
-              <span className="tabular-nums">{o.qty}</span> × {maskContactText(o.title)}
+              <span className="tabular-nums">{o.qty}</span> ×{' '}
+              {admin ? o.title : maskContactText(o.title)}
             </p>
           </div>
           <p className="font-extrabold text-[#0d4f3d] tabular-nums whitespace-nowrap">
@@ -532,44 +685,89 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
           </div>
         )}
 
-        {/* Masked / Released Contact Block */}
-        <div className="rounded-xl bg-white/55 border border-[#0d4f3d]/15 px-3 py-2 space-y-1">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-[11px] font-bold text-[#0d4f3d] flex items-center gap-1.5">
-              {canSeeContacts ? <ShieldCheck size={13} /> : <Lock size={13} />}
-              <span>
-                {canSeeContacts
-                  ? admin
-                    ? 'የአስተዳደር እይታ (ሙሉ መረጃ)'
-                    : 'በአስተዳደሩ የተገለጸ መገናኛ'
-                  : 'የመገናኛ መረጃ ተደብቋል'}
-              </span>
-            </p>
-            {admin && (
+        {/* Admin 2-Party Contact Access Directory */}
+        {admin ? (
+          <div className="rounded-xl bg-white/75 border border-[#0d4f3d]/25 p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-bold text-[#0d4f3d] flex items-center gap-1.5">
+                <ShieldCheck size={13} />
+                <span>የአስተዳደር መገናኛ መዝገብ (2 ወገኖች)</span>
+              </p>
               <button
                 type="button"
                 onClick={() =>
-                  updateAnyOrder(o, { contactsReleased: !o.contactsReleased })
+                  updateAnyOrder(o, {
+                    contactsReleased: !o.contactsReleased,
+                    facilitatedBy: me?.displayName || 'VidVibe Admin',
+                  })
                 }
                 className="text-[11px] font-semibold text-[#0d4f3d] underline underline-offset-2 flex items-center gap-1 shrink-0"
               >
                 {o.contactsReleased ? <EyeOff size={12} /> : <Eye size={12} />}
                 <span>{o.contactsReleased ? 'መረጃ ደብቅ' : 'መረጃ ግለጽ'}</span>
               </button>
-            )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div className="rounded-lg bg-[#eef6f2] border border-[#0d4f3d]/15 p-2 space-y-0.5">
+                <p className="text-[10px] font-bold text-[#0d4f3d]">ገዢ / ተከራይ</p>
+                <p className="text-xs font-bold text-[#102a22] truncate">{o.buyerName}</p>
+                <p className="text-[11px] text-[#28463c] tabular-nums select-all">
+                  {resolvedPhones.buyerPhone || 'ስልክ አልተመዘገበም'}
+                </p>
+                <p className="text-[11px] text-[#456359] break-words">{o.address}</p>
+                {renderContactActions(
+                  `${o.id}-buyer`,
+                  resolvedPhones.buyerPhone,
+                  o.buyer,
+                  !o.sample && o.buyer !== me?.uid,
+                  'green'
+                )}
+              </div>
+
+              <div className="rounded-lg bg-[#fbf2f0] border border-[#983228]/15 p-2 space-y-0.5">
+                <p className="text-[10px] font-bold text-[#983228]">ሻጭ / አከራይ</p>
+                <p className="text-xs font-bold text-[#102a22] truncate">{o.sellerName}</p>
+                <p className="text-[11px] text-[#28463c] tabular-nums select-all">
+                  {resolvedPhones.sellerPhone || 'ስልክ አልተመዘገበም'}
+                </p>
+                <p className="text-[11px] text-[#456359] break-words">
+                  {resolvedPhones.sellerArea || 'ሰፈር አልተጠቀሰም'}
+                </p>
+                {renderContactActions(
+                  `${o.id}-seller`,
+                  resolvedPhones.sellerPhone,
+                  o.seller,
+                  !o.sample && o.seller !== me?.uid,
+                  'red'
+                )}
+              </div>
+            </div>
           </div>
-          <p className="text-xs text-[#234339] break-words tabular-nums">
-            {canSeeContacts ? (
-              <span className="select-all">
-                {o.address} · {o.phone}
+        ) : (
+          <div className="rounded-xl bg-white/55 border border-[#0d4f3d]/15 px-3 py-2 space-y-1">
+            <p className="text-[11px] font-bold text-[#0d4f3d] flex items-center gap-1.5">
+              {canSeeContacts ? <ShieldCheck size={13} /> : <Lock size={13} />}
+              <span>
+                {canSeeContacts ? 'በአስተዳደሩ የተገለጸ መገናኛ' : 'የመገናኛ መረጃ ተደብቋል'}
               </span>
-            ) : (
-              <>
-                {maskAddress(o.address)} · {maskPhone(o.phone)}
-              </>
-            )}
-          </p>
-        </div>
+            </p>
+            <p className="text-xs text-[#234339] break-words tabular-nums">
+              {canSeeContacts ? (
+                <span className="select-all">
+                  {o.address} ·{' '}
+                  {selling
+                    ? resolvedPhones.buyerPhone || o.phone
+                    : resolvedPhones.sellerPhone || o.phone}
+                </span>
+              ) : (
+                <>
+                  {maskAddress(o.address)} · {maskPhone(o.phone)}
+                </>
+              )}
+            </p>
+          </div>
+        )}
 
         {/* Platform Facilitation Update Note */}
         {o.adminNote && !admin && (
@@ -580,6 +778,20 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
 
         {admin && (
           <div className="space-y-2 pt-1">
+            <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              {ADMIN_NOTE_TEMPLATES.map((tpl) => (
+                <button
+                  key={tpl}
+                  type="button"
+                  onClick={() =>
+                    setAdminNoteDrafts((prev) => ({ ...prev, [o.id]: tpl }))
+                  }
+                  className="px-2.5 py-1 rounded-lg bg-[#f7eed4] border border-[#c9a24b]/40 text-[10px] font-semibold text-[#3b2c0c] whitespace-nowrap shrink-0"
+                >
+                  {tpl}
+                </button>
+              ))}
+            </div>
             <input
               aria-label="የአስተዳደር ማስታወሻ"
               placeholder="ለገዢና ለሻጭ የማሳለጫ መልእክት (ምሳሌ፦ ቀጠሮ ተይዟል)"
@@ -589,7 +801,7 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
               }
               className="aw-input w-full rounded-xl px-3 py-2 text-xs"
             />
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
                 onClick={() => {
@@ -603,23 +815,10 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
               >
                 ማስታወሻ አስቀምጥ
               </button>
-              {!o.sample && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => onChat(o.buyer)}
-                    className="text-xs font-bold text-[#0d4f3d] underline underline-offset-2"
-                  >
-                    ለገዢ መልእክት
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onChat(o.seller)}
-                    className="text-xs font-bold text-[#983228] underline underline-offset-2"
-                  >
-                    ለሻጭ መልእክት
-                  </button>
-                </>
+              {o.facilitatedBy && (
+                <span className="text-[10px] text-[#456359]">
+                  አሳላጭ፦ {o.facilitatedBy}
+                </span>
               )}
             </div>
           </div>
@@ -634,11 +833,13 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
             {/* Admin-led facilitation actions */}
             {admin && o.status === 'new' && move('accepted', 'አረጋግጥና አሳልጥ')}
             {admin && o.status === 'accepted' && move('delivered', 'ርክክብ ተፈጽሟል')}
+            {admin && o.status === 'delivered' && move('completed', 'ግብይቱን አጠናቅቅ')}
+            {admin && o.status === 'cancelled' && move('new', 'ወደ አዲስ መልስ')}
             {/* Sample preview allows testing the buyer/admin steps */}
             {o.sample && !admin && o.status === 'new' && move('accepted', 'አስተዳደር አረጋገጠ (ምሳሌ)')}
             {o.sample && !admin && o.status === 'accepted' && move('delivered', 'ርክክብ ተፈጸመ (ምሳሌ)')}
             {/* Buyer confirms receipt to complete deal */}
-            {party && !selling && o.status === 'delivered' && move('completed', 'ተረክቤያለሁ')}
+            {!admin && party && !selling && o.status === 'delivered' && move('completed', 'ተረክቤያለሁ')}
             {(party || admin) && (o.status === 'new' || o.status === 'accepted') && (
               <button
                 type="button"
@@ -662,13 +863,13 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
                 አጽዳ
               </button>
             )}
-            {admin && !o.sample && o.status === 'completed' && !o.feePaid && (
+            {admin && !o.sample && o.status === 'completed' && (
               <button
                 type="button"
-                onClick={() => updateAnyOrder(o, { feePaid: true })}
+                onClick={() => updateAnyOrder(o, { feePaid: !o.feePaid })}
                 className={goldBtn}
               >
-                ኮሚሽን ተከፍሏል
+                {o.feePaid ? 'ኮሚሽን አልተከፈለም' : 'ኮሚሽን ተከፍሏል'}
               </button>
             )}
           </div>
@@ -759,6 +960,7 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
                         price: '',
                         area: '',
                         desc: '',
+                        phone: '',
                         file: null,
                       }
                 );
@@ -861,6 +1063,13 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
               }
             )}
             {renderInput(form, setForm, 'area', 'ሰፈር / ቀበሌ', { maxLength: 60 })}
+            {renderInput(form, setForm, 'phone', 'ስልክ ቁጥር (ለአስተዳደሩ ብቻ)', {
+              inputMode: 'tel',
+              maxLength: 15,
+            })}
+            <p className="text-[11px] text-[#3b5b50] leading-relaxed -mt-1">
+              ስልክ ቁጥርዎ ለሌሎች ተጠቃሚዎች አይታይም፤ የአለታ ወንዶ አስተዳደር ብቻ ግብይቱን ለማሳለጥ ይጠቀምበታል።
+            </p>
             {renderInput(form, setForm, 'desc', 'መግለጫ (ስልክ / ሊንክ አይጻፉ)', { maxLength: 200 })}
             {(hasDirectContactInfo(form.title) || hasDirectContactInfo(form.desc)) && (
               <p className="text-xs font-semibold text-[#983228] leading-relaxed">
@@ -927,28 +1136,290 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
             ) : (
               <div className="space-y-3">
                 {tab === 'admin' && (
-                  <div className={glassCard}>
-                    <p className="font-bold text-[#102a22]">የኮሚሽን ማጠቃለያ</p>
-                    <div className="grid grid-cols-3 gap-2 pt-1 text-center">
-                      <div className="pt-1">
-                        <p className="text-lg font-extrabold text-[#102a22] tabular-nums">
-                          {done.length}
+                  <div className="space-y-3">
+                    <div className={glassCard}>
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-bold text-[#102a22] flex items-center gap-1.5">
+                          <ShieldCheck size={15} className="text-[#0d4f3d]" />
+                          <span>የአስተዳደር መቆጣጠሪያና መገናኛ</span>
                         </p>
-                        <p className="text-xs text-[#456359]">የተጠናቀቁ</p>
+                        <span className="text-[11px] font-semibold text-[#3b5b50] tabular-nums">
+                          {done.length} ተጠናቀቁ
+                        </span>
                       </div>
-                      <div className="pt-1">
-                        <p className="text-base font-extrabold text-[#983228] tabular-nums">
-                          {sum(done.filter((o) => !o.feePaid))}
-                        </p>
-                        <p className="text-xs text-[#456359]">ያልተከፈለ ብር</p>
+                      <div className="grid grid-cols-3 gap-2 pt-1 text-center">
+                        <div className="rounded-xl bg-white/60 py-2 px-1">
+                          <p className="text-base font-extrabold text-[#983228] tabular-nums">
+                            {newDealsCount}
+                          </p>
+                          <p className="text-[10px] text-[#456359]">አዲስ ትዕዛዝ</p>
+                        </div>
+                        <div className="rounded-xl bg-white/60 py-2 px-1">
+                          <p className="text-base font-extrabold text-[#0d4f3d] tabular-nums">
+                            {activeDealsCount}
+                          </p>
+                          <p className="text-[10px] text-[#456359]">በሂደት ላይ</p>
+                        </div>
+                        <div className="rounded-xl bg-white/60 py-2 px-1">
+                          <p className="text-base font-extrabold text-[#8a6420] tabular-nums">
+                            {pendingListings.length}
+                          </p>
+                          <p className="text-[10px] text-[#456359]">የሚጸድቁ</p>
+                        </div>
                       </div>
-                      <div className="pt-1">
-                        <p className="text-base font-extrabold text-[#0d4f3d] tabular-nums">
-                          {sum(done.filter((o) => o.feePaid))}
-                        </p>
-                        <p className="text-xs text-[#456359]">የተሰበሰበ ብር</p>
+                      <div className="grid grid-cols-2 gap-2 pt-1 text-center border-t aw-divider">
+                        <div className="pt-1.5">
+                          <p className="text-sm font-extrabold text-[#983228] tabular-nums">
+                            {sum(done.filter((o) => !o.feePaid))} ብር
+                          </p>
+                          <p className="text-[10px] text-[#456359]">ያልተከፈለ ኮሚሽን</p>
+                        </div>
+                        <div className="pt-1.5">
+                          <p className="text-sm font-extrabold text-[#0d4f3d] tabular-nums">
+                            {sum(done.filter((o) => o.feePaid))} ብር
+                          </p>
+                          <p className="text-[10px] text-[#456359]">የተሰበሰበ ኮሚሽን</p>
+                        </div>
                       </div>
                     </div>
+
+                    <div className="aw-glass-subtle rounded-2xl p-1 flex gap-1">
+                      {(
+                        [
+                          ['deals', `ግብይቶች (${deals.length})`],
+                          ['listings', `ልጥፎች (${pendingListings.length})`],
+                          ['videos', `ቪዲዮዎች (${videos.length})`],
+                        ] as [AdminView, string][]
+                      ).map(([viewKey, label]) => (
+                        <button
+                          key={viewKey}
+                          type="button"
+                          onClick={() => setAdminView(viewKey)}
+                          className={`flex-1 min-h-[36px] py-1.5 px-1 rounded-xl text-[11px] font-bold whitespace-nowrap transition ${
+                            adminView === viewKey
+                              ? 'aw-btn-sell'
+                              : 'text-[#1b3d33] hover:bg-white/40'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="relative">
+                      <Search
+                        size={16}
+                        className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#3a594f] pointer-events-none"
+                      />
+                      <input
+                        aria-label="በአስተዳደር ፈልግ"
+                        placeholder="ኮድ (AW-XXXX)፣ ስም፣ ስልክ ወይም ዕቃ ይፈልጉ"
+                        value={adminQuery}
+                        onChange={(e) => setAdminQuery(e.target.value)}
+                        className="aw-input w-full rounded-xl pl-10 pr-3.5 py-2 text-xs min-h-[40px]"
+                      />
+                    </div>
+
+                    {adminView === 'deals' && (
+                      <div className="space-y-3">
+                        <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                          {(
+                            [
+                              ['all', 'ሁሉም'],
+                              ['new', 'አዲስ'],
+                              ['active', 'እየተሳለጠ'],
+                              ['completed', 'ተጠናቋል'],
+                              ['unpaid', 'ያልተከፈለ'],
+                            ] as [AdminDealFilter, string][]
+                          ).map(([key, label]) => (
+                            <button
+                              key={key}
+                              type="button"
+                              onClick={() => setAdminDealFilter(key)}
+                              className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition ${
+                                adminDealFilter === key
+                                  ? 'aw-btn-sell'
+                                  : 'aw-glass-subtle text-[#15362c]'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                        {filteredAdminDeals.map(dealCard)}
+                        {!filteredAdminDeals.length && (
+                          <div className="aw-glass rounded-2xl p-6 text-center text-xs text-[#3b5b50]">
+                            በዚህ ማጣሪያ ግብይት የለም።
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {adminView === 'listings' && (
+                      <div className="space-y-3">
+                        <div className="flex gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setAdminListingFilter('pending')}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold ${
+                              adminListingFilter === 'pending'
+                                ? 'aw-btn-sell'
+                                : 'aw-glass-subtle text-[#15362c]'
+                            }`}
+                          >
+                            የሚጸድቁ ({pendingListings.length})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAdminListingFilter('approved')}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold ${
+                              adminListingFilter === 'approved'
+                                ? 'aw-btn-sell'
+                                : 'aw-glass-subtle text-[#15362c]'
+                            }`}
+                          >
+                            የጸደቁ ({approvedRealListings.length})
+                          </button>
+                        </div>
+
+                        {filteredAdminListings.map((i) => (
+                          <article key={i.id} className={glassCard}>
+                            <div className="flex gap-3 items-start">
+                              {i.photo ? (
+                                <img
+                                  src={i.photo}
+                                  alt={i.title}
+                                  loading="lazy"
+                                  decoding="async"
+                                  referrerPolicy="no-referrer"
+                                  className="w-16 h-16 rounded-xl object-cover shrink-0 border border-white/80"
+                                />
+                              ) : (
+                                <div className="w-16 h-16 rounded-xl shrink-0 flex items-center justify-center bg-gradient-to-br from-[#d9ede5] to-[#b8d8cb] text-[#0d4f3d]">
+                                  <Store size={20} />
+                                </div>
+                              )}
+                              <div className="flex-1 min-w-0 space-y-0.5">
+                                <p className="text-[11px] text-[#3b5b50]">
+                                  {i.category ? `${CATEGORY_LABEL[i.category]} · ` : ''}
+                                  {i.type === 'sell' ? 'ሻጭ/አከራይ' : 'ገዢ/ተከራይ'} · {i.area}
+                                </p>
+                                <h3 className="font-bold text-sm text-[#102a22] break-words">
+                                  {i.title}
+                                </h3>
+                                <p className="text-sm font-extrabold text-[#0d4f3d] tabular-nums">
+                                  {formatBirr(i.price)} ብር
+                                </p>
+                              </div>
+                            </div>
+                            {i.desc && (
+                              <p className="text-xs text-[#28463c] break-words">{i.desc}</p>
+                            )}
+                            <div className="rounded-xl bg-white/75 border border-[#0d4f3d]/20 p-2.5 space-y-1">
+                              <p className="text-[11px] font-bold text-[#0d4f3d]">
+                                የአስተዳደር መገናኛ፦ {i.sellerName}
+                              </p>
+                              <p className="text-xs text-[#28463c] tabular-nums select-all">
+                                {i.phone || 'ስልክ አልተመዘገበም'} · {i.area}
+                              </p>
+                              {renderContactActions(
+                                `adm-list-${i.id}`,
+                                i.phone || '',
+                                i.uid,
+                                i.uid !== me?.uid,
+                                'green'
+                              )}
+                            </div>
+                            <div className="flex items-center gap-3 pt-1">
+                              {i.status !== 'approved' && (
+                                <button
+                                  type="button"
+                                  onClick={() => run(() => cloud.approveListing(i.id))}
+                                  className={goldBtn}
+                                >
+                                  አጽድቅ
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => run(() => cloud.removeListing(i.id))}
+                                className="text-xs font-semibold text-[#983228] underline underline-offset-2"
+                              >
+                                አጥፋ
+                              </button>
+                            </div>
+                          </article>
+                        ))}
+                        {!filteredAdminListings.length && (
+                          <div className="aw-glass rounded-2xl p-6 text-center text-xs text-[#3b5b50]">
+                            ምንም ልጥፍ የለም።
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {adminView === 'videos' && (
+                      <div className="space-y-3">
+                        {filteredAdminVideos.map((v) => (
+                          <article key={v.id} className={glassCard}>
+                            <div className="flex gap-3 items-start">
+                              <button
+                                type="button"
+                                onClick={() => setActiveVideo(v)}
+                                className="relative w-16 h-20 rounded-xl overflow-hidden shrink-0 bg-black border border-white/70"
+                              >
+                                {v.kind === 'image' ? (
+                                  <img
+                                    src={v.src}
+                                    alt={v.caption || v.creator}
+                                    loading="lazy"
+                                    decoding="async"
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <video
+                                    src={v.src}
+                                    muted
+                                    playsInline
+                                    preload="none"
+                                    className="w-full h-full object-cover"
+                                  />
+                                )}
+                                <span className="absolute inset-0 bg-black/25 flex items-center justify-center text-white">
+                                  <Play size={14} fill="white" />
+                                </span>
+                              </button>
+                              <div className="flex-1 min-w-0 space-y-1">
+                                <p className="text-xs font-bold text-[#102a22] truncate">
+                                  {v.creator}
+                                </p>
+                                {v.caption && (
+                                  <p className="text-xs text-[#28463c] line-clamp-2 break-words">
+                                    {v.caption}
+                                  </p>
+                                )}
+                                <p className="text-xs font-semibold text-[#0d4f3d] tabular-nums select-all">
+                                  {v.phone || 'ስልክ አልተመዘገበም'}
+                                </p>
+                                {renderContactActions(
+                                  `adm-vid-${v.id}`,
+                                  v.phone || '',
+                                  v.uid,
+                                  !!v.uid && v.uid !== me?.uid,
+                                  'green'
+                                )}
+                              </div>
+                            </div>
+                          </article>
+                        ))}
+                        {!filteredAdminVideos.length && (
+                          <div className="aw-glass rounded-2xl p-6 text-center text-xs text-[#3b5b50]">
+                            የገበያ ቪዲዮ የለም።
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -999,7 +1470,7 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
                                 </p>
                                 {v.caption && (
                                   <p className="text-[10px] text-white/85 truncate">
-                                    {maskContactText(v.caption)}
+                                    {admin ? v.caption : maskContactText(v.caption)}
                                   </p>
                                 )}
                               </div>
@@ -1124,17 +1595,35 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
                         </p>
                       )}
 
-                      <p className="text-xs text-[#456359]">
-                        {admin || i.uid === me?.uid
-                          ? i.sellerName
-                          : i.type === 'sell'
-                          ? i.category === 'house_rent'
-                            ? 'የተረጋገጠ አከራይ · ስልክ በአስተዳደሩ የተደበቀ'
-                            : 'የተረጋገጠ ሻጭ · ስልክ በአስተዳደሩ የተደበቀ'
-                          : i.category === 'house_rent'
-                          ? 'የተረጋገጠ ተከራይ · ስልክ በአስተዳደሩ የተደበቀ'
-                          : 'የተረጋገጠ ገዢ · ስልክ በአስተዳደሩ የተደበቀ'}
-                      </p>
+                      {admin ? (
+                        <div className="rounded-xl bg-white/70 border border-[#0d4f3d]/20 px-3 py-2 space-y-1">
+                          <p className="text-[11px] font-bold text-[#0d4f3d]">
+                            የአስተዳደር እይታ፦ {i.sellerName}
+                          </p>
+                          <p className="text-xs text-[#28463c] tabular-nums select-all">
+                            {i.phone || 'ስልክ አልተመዘገበም'} · {i.area}
+                          </p>
+                          {renderContactActions(
+                            `list-${i.id}`,
+                            i.phone || '',
+                            i.uid,
+                            !i.sample && i.uid !== me?.uid,
+                            'green'
+                          )}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-[#456359]">
+                          {i.uid === me?.uid
+                            ? `${i.sellerName}${i.phone ? ` · የእርስዎ ስልክ (ለአስተዳደሩ ብቻ)፦ ${i.phone}` : ''}`
+                            : i.type === 'sell'
+                            ? i.category === 'house_rent'
+                              ? 'የተረጋገጠ አከራይ · ስልክ በአስተዳደሩ የተደበቀ'
+                              : 'የተረጋገጠ ሻጭ · ስልክ በአስተዳደሩ የተደበቀ'
+                            : i.category === 'house_rent'
+                            ? 'የተረጋገጠ ተከራይ · ስልክ በአስተዳደሩ የተደበቀ'
+                            : 'የተረጋገጠ ገዢ · ስልክ በአስተዳደሩ የተደበቀ'}
+                        </p>
+                      )}
 
                       {tab === 'mine' && (
                         <p className="text-xs font-semibold text-[#8a6420]">
@@ -1236,13 +1725,11 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
                   );
                 })}
 
-                {!shown.length && (
+                {tab !== 'admin' && !shown.length && (
                   <div className="aw-glass rounded-2xl p-8 text-center">
                     <p className="text-sm font-medium text-[#3b5b50]">ምንም የለም።</p>
                   </div>
                 )}
-
-                {tab === 'admin' && deals.map(dealCard)}
               </div>
             )}
           </>
@@ -1287,34 +1774,65 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
               />
             )}
 
-            <div className="p-3.5 bg-[#0e261f] text-white flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-sm font-bold truncate">
-                  {admin ? activeVideo.creator : 'የተረጋገጠ አቅራቢ'}
-                </p>
-                {activeVideo.caption && (
-                  <p className="text-xs text-white/80 line-clamp-2 break-words">
-                    {admin ? activeVideo.caption : maskContactText(activeVideo.caption)}
+            <div className="p-3.5 bg-[#0e261f] text-white space-y-2.5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-bold truncate">
+                    {admin ? activeVideo.creator : 'የተረጋገጠ አቅራቢ'}
+                  </p>
+                  {activeVideo.caption && (
+                    <p className="text-xs text-white/80 line-clamp-2 break-words">
+                      {admin ? activeVideo.caption : maskContactText(activeVideo.caption)}
+                    </p>
+                  )}
+                  {admin && (
+                    <p className="text-xs text-[#f0dca8] font-semibold mt-1 tabular-nums select-all">
+                      ስልክ፦ {activeVideo.phone || 'አልተመዘገበም'}
+                    </p>
+                  )}
+                </div>
+                {!admin && (
+                  <p className="text-[11px] font-semibold text-[#f0dca8] shrink-0 text-right max-w-[140px]">
+                    በአስተዳደሩ በኩል ይገናኙ
                   </p>
                 )}
               </div>
-              {admin && activeVideo.uid && (!me || activeVideo.uid !== me.uid) ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const targetUid = activeVideo.uid!;
-                    setActiveVideo(null);
-                    if (me) onChat(targetUid);
-                    else cloud.login();
-                  }}
-                  className={`${goldBtn} shrink-0 min-h-[38px]`}
-                >
-                  መልእክት
-                </button>
-              ) : (
-                <p className="text-[11px] font-semibold text-[#f0dca8] shrink-0 text-right max-w-[140px]">
-                  በአስተዳደሩ በኩል ይገናኙ
-                </p>
+              {admin && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {activeVideo.phone && (
+                    <>
+                      <a
+                        href={telHref(activeVideo.phone)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#d4af67] text-[#0e261f] text-xs font-bold"
+                      >
+                        <Phone size={13} />
+                        <span>ደውል</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => copyText(`modal-vid-${activeVideo.id}`, activeVideo.phone || '')}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/15 border border-white/25 text-white text-xs font-bold"
+                      >
+                        {copiedKey === `modal-vid-${activeVideo.id}` ? <Check size={13} /> : <Copy size={13} />}
+                        <span>{copiedKey === `modal-vid-${activeVideo.id}` ? 'ተቀድቷል' : 'ቅዳ'}</span>
+                      </button>
+                    </>
+                  )}
+                  {activeVideo.uid && (!me || activeVideo.uid !== me.uid) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const targetUid = activeVideo.uid!;
+                        setActiveVideo(null);
+                        if (me) onChat(targetUid);
+                        else cloud.login();
+                      }}
+                      className={`${goldBtn} shrink-0 min-h-[34px] py-1.5`}
+                    >
+                      መልእክት
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           </div>

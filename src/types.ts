@@ -249,6 +249,7 @@ export interface ListingDoc {
   price: number;
   area: string;
   desc: string;
+  phone?: string;
   photo: string;
   status: ListingStatus;
   created: number;
@@ -261,6 +262,7 @@ export interface NewListingInput {
   price: string;
   area: string;
   desc: string;
+  phone: string;
   file: File | null;
 }
 
@@ -276,6 +278,9 @@ export interface OrderDoc {
   feePaid: boolean;
   address: string;
   phone: string;
+  buyerPhone?: string;
+  sellerPhone?: string;
+  sellerArea?: string;
   buyer: string;
   seller: string;
   buyerName: string;

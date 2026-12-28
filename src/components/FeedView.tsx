@@ -41,6 +41,7 @@ interface SlideProps {
   onLike: () => void;
   onComments: () => void;
   onShare: () => void;
+  isAdmin?: boolean;
 }
 
 function Slide({
@@ -57,6 +58,7 @@ function Slide({
   onLike,
   onComments,
   onShare,
+  isAdmin = false,
 }: SlideProps) {
   const ref = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -272,7 +274,7 @@ function Slide({
         <p className="font-bold">{v.creator}</p>
         {v.caption && (
           <p className="text-sm leading-relaxed break-words">
-            {(v.cat === 'Market' ? maskContactText(v.caption) : v.caption)
+            {(v.cat === 'Market' && !isAdmin ? maskContactText(v.caption) : v.caption)
               .split(/(#[\p{L}\p{M}\p{N}_]+)/u)
               .map((part, i) =>
                 i % 2 ? (
@@ -290,9 +292,21 @@ function Slide({
           </p>
         )}
         {v.cat === 'Market' ? (
-          <p className="text-xs text-amber-400 mt-1">
-            ግብይት በአስተዳደሩ በኩል ብቻ · 5% ኮሚሽን
-          </p>
+          isAdmin && v.phone ? (
+            <div className="mt-1 flex items-center gap-2 text-xs text-amber-300 pointer-events-auto">
+              <span className="font-semibold">የአስተዳደር እይታ፦</span>
+              <a
+                href={`tel:${v.phone.replace(/[^\d+]/g, '')}`}
+                className="underline font-bold tabular-nums"
+              >
+                {v.phone}
+              </a>
+            </div>
+          ) : (
+            <p className="text-xs text-amber-400 mt-1">
+              ግብይት በአስተዳደሩ በኩል ብቻ · 5% ኮሚሽን
+            </p>
+          )
         ) : (
           v.phone && <p className="text-xs text-amber-400 mt-1">{v.phone}</p>
         )}
@@ -462,6 +476,7 @@ export function FeedView({
               setText('');
             }}
             onShare={() => share(v)}
+            isAdmin={cloud.isMarketAdmin(social.me)}
           />
         ))}
         {mode !== 'shop' && !list.length && (
@@ -520,7 +535,11 @@ export function FeedView({
                     }}
                   >
                     <span className="block font-bold text-amber-400">{v.creator}</span>
-                    <span className="text-sm">{v.caption || 'No caption'}</span>
+                    <span className="text-sm">
+                      {v.cat === 'Market' && !cloud.isMarketAdmin(social.me)
+                        ? maskContactText(v.caption) || 'No caption'
+                        : v.caption || 'No caption'}
+                    </span>
                   </button>
                 </li>
               ))}

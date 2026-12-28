@@ -1035,6 +1035,7 @@ export const addListing = async ({
   price,
   area,
   desc,
+  phone,
 }: NewListingInput): Promise<void> => {
   const user = auth.currentUser;
   if (!user) throw new Error('Please sign in first.');
@@ -1048,6 +1049,7 @@ export const addListing = async ({
     price: +price,
     area: area.trim(),
     desc: maskContactText(desc.trim()),
+    phone: (phone || '').trim(),
     photo,
     status: 'pending',
     created: Date.now(),
@@ -1073,6 +1075,8 @@ export const placeOrder = (
   const buyer = isBuyReq ? item.uid : user.uid;
   const seller = isBuyReq ? user.uid : item.uid;
   const total = item.price * qty;
+  const cleanPhone = phone.trim();
+  const posterPhone = (item.phone || '').trim();
   return addDoc(collection(db, 'orders'), {
     listingId: item.id,
     title: item.title,
@@ -1081,7 +1085,10 @@ export const placeOrder = (
     fee: Math.round(total * rate * 100) / 100,
     feePaid: false,
     address,
-    phone,
+    phone: cleanPhone,
+    buyerPhone: isBuyReq ? posterPhone : cleanPhone,
+    sellerPhone: isBuyReq ? cleanPhone : posterPhone,
+    sellerArea: isBuyReq ? address : item.area || '',
     buyer,
     seller,
     buyerName: isBuyReq ? item.sellerName : meName,
