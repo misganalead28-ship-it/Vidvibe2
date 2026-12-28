@@ -826,7 +826,7 @@ export const OWNER_EMAIL = 'misganalead28@gmail.com';
 export const BROKER_DEFAULT_FEE_PCT = 5;
 
 export const isMarketAdmin = (user: User | null): boolean =>
-  !!user?.email && user.email.toLowerCase() === OWNER_EMAIL;
+  !!user?.email && user.email.trim().toLowerCase() === OWNER_EMAIL;
 
 const makeOpaqueCode = (prefix: string): string => {
   const num = Math.floor(1000 + Math.random() * 9000);

@@ -48,15 +48,31 @@ const goldBtn = 'aw-btn-gold px-4 py-2.5 rounded-xl text-sm font-bold whitespace
 const glassCard = 'aw-glass rounded-2xl p-4 space-y-2.5 text-sm';
 
 const STATUS: Record<OrderStatus, string> = {
-  new: 'አዲስ · በመጠባበቅ ላይ',
-  accepted: 'ተረጋግጧል · በሂደት ላይ',
-  delivered: 'ርክክብ ተፈጽሟል',
+  new: 'በመጠባበቅ ላይ',
+  accepted: 'ተረጋግጧል',
+  delivered: 'ርክክብ ላይ',
   completed: 'ተጠናቋል',
   cancelled: 'ተሰርዟል',
 };
 
+const STATUS_STYLE: Record<OrderStatus, string> = {
+  new: 'bg-[#f7eed4] text-[#7a5410] border-[#d4af67]/50',
+  accepted: 'bg-[#e3f3ec] text-[#0d4f3d] border-[#0d4f3d]/25',
+  delivered: 'bg-[#e4f0f5] text-[#174f63] border-[#174f63]/25',
+  completed: 'bg-[#0d4f3d] text-white border-[#0d4f3d]',
+  cancelled: 'bg-[#fae8e6] text-[#983228] border-[#983228]/25',
+};
+
+const STATUS_HINT: Record<OrderStatus, string> = {
+  new: 'ትዕዛዝዎ ደርሶናል፤ ማረጋገጫ በመጠባበቅ ላይ ነው።',
+  accepted: 'ትዕዛዝዎ ተረጋግጧል፤ በሂደት ላይ ነው።',
+  delivered: 'ርክክቡ ተፈጽሟል፤ ሲረከቡ ያረጋግጡ።',
+  completed: 'ግብይቱ በስኬት ተጠናቋል።',
+  cancelled: 'ይህ ትዕዛዝ ተሰርዟል።',
+};
+
 const FACILITATION_STEPS: { key: OrderStatus; label: string }[] = [
-  { key: 'new', label: 'ተመዝግቧል' },
+  { key: 'new', label: 'ተልኳል' },
   { key: 'accepted', label: 'ተረጋግጧል' },
   { key: 'delivered', label: 'ርክክብ' },
   { key: 'completed', label: 'ተጠናቋል' },
@@ -271,6 +287,7 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
   const [deals, setDeals] = useState<OrderDoc[]>([]);
   const [sampleDeals, setSampleDeals] = useState<DisplayOrder[]>(loadSampleDeals);
   const [admin, setAdmin] = useState(false);
+  const [ordersDenied, setOrdersDenied] = useState(false);
   const [form, setForm] = useState<NewListingInput | null>(null);
   const [deal, setDeal] = useState<DealDraft | null>(null);
   const [activeVideo, setActiveVideo] = useState<FeedPost | null>(null);
@@ -323,12 +340,55 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
     };
   }, [me]);
 
-  useEffect(() => cloud.watchListings(me?.uid, admin, setItems, fail), [me, admin]);
+  useEffect(() => {
+    let active = true;
+    let fallbackUnsub: (() => void) | null = null;
+    const unsub = cloud.watchListings(me?.uid, admin, setItems, (err) => {
+      const code = (err as { code?: string })?.code;
+      if (admin && code === 'permission-denied' && active) {
+        fallbackUnsub?.();
+        fallbackUnsub = cloud.watchListings(me?.uid, false, setItems, fail);
+        return;
+      }
+      fail(err);
+    });
+    return () => {
+      active = false;
+      unsub();
+      fallbackUnsub?.();
+    };
+  }, [me, admin]);
 
   useEffect(() => {
     setDeals([]);
+    setOrdersDenied(false);
     if (!me) return;
-    return cloud.watchOrders(me.uid, admin, setDeals, fail);
+    let active = true;
+    let fallbackUnsub: (() => void) | null = null;
+    const unsub = cloud.watchOrders(
+      me.uid,
+      admin,
+      (next) => {
+        if (!active) return;
+        setOrdersDenied(false);
+        setDeals(next);
+      },
+      (err) => {
+        const code = (err as { code?: string })?.code;
+        if (admin && code === 'permission-denied' && active) {
+          setOrdersDenied(true);
+          fallbackUnsub?.();
+          fallbackUnsub = cloud.watchOrders(me.uid, false, setDeals, fail);
+          return;
+        }
+        fail(err);
+      }
+    );
+    return () => {
+      active = false;
+      unsub();
+      fallbackUnsub?.();
+    };
   }, [me, admin]);
 
   const run = async (fn: () => Promise<unknown>) => {
@@ -397,7 +457,7 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
       return;
     }
 
-    if (deal.item.sample) {
+    const saveLocalSampleOrder = () => {
       const meName = me?.displayName || 'እንግዳ ተጠቃሚ';
       const isBuyReq = deal.item.type === 'buy';
       const buyer = isBuyReq ? deal.item.uid : myUid;
@@ -434,16 +494,32 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
       setSampleDeals((prev) => [previewOrder, ...prev]);
       setDeal(null);
       setError('');
-      setNotice('የምሳሌ ትዕዛዝዎ በ «ግብይቶች» ውስጥ ተመዝግቧል።');
+      setNotice('ትዕዛዝዎ በ «ግብይቶች» ውስጥ ተመዝግቧል።');
       setTab('deals');
+    };
+
+    if (!me) {
+      if (deal.item.sample) {
+        saveLocalSampleOrder();
+        return;
+      }
+      cloud.login();
       return;
     }
 
     run(async () => {
-      await cloud.placeOrder(deal.item, qty, deal.address.trim(), deal.phone.trim(), RATE);
-      setDeal(null);
-      setTab('deals');
-      setNotice('ትዕዛዝዎ ተልኳል።');
+      try {
+        await cloud.placeOrder(deal.item, qty, deal.address.trim(), deal.phone.trim(), RATE);
+        setDeal(null);
+        setTab('deals');
+        setNotice('ትዕዛዝዎ ተልኳል።');
+      } catch (err) {
+        if (deal.item.sample) {
+          saveLocalSampleOrder();
+          return;
+        }
+        throw err;
+      }
     });
   };
 
@@ -453,6 +529,20 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
       Pick<OrderDoc, 'status' | 'feePaid' | 'adminNote' | 'contactsReleased' | 'facilitatedBy'>
     >
   ) => {
+    const viewerUid = o.sample ? myUid : me?.uid || '';
+    const isBuyer = !!viewerUid && o.buyer === viewerUid;
+    const isParty = isBuyer || (!!viewerUid && o.seller === viewerUid);
+
+    if (!admin) {
+      const keys = Object.keys(patch);
+      const onlyStatus = keys.length === 1 && keys[0] === 'status';
+      const canCancelNew = isParty && o.status === 'new' && patch.status === 'cancelled';
+      const canConfirmReceipt = isBuyer && o.status === 'delivered' && patch.status === 'completed';
+      if (!onlyStatus || (!canCancelNew && !canConfirmReceipt)) {
+        return;
+      }
+    }
+
     if (o.sample) {
       setSampleDeals((prev) =>
         prev.map((x) => (x.id === o.id ? { ...x, ...patch } : x))
@@ -557,24 +647,32 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
       ? []
       : combinedApproved.filter((i) => i.type === tab && matches(i));
 
-  const tabs: [MarketTab, string][] = [
-    ['sell', 'ግዛ / ተከራይ'],
-    ['buy', 'ሽጥ / አከራይ'],
-    ['deals', 'ግብይቶች'],
-    ['mine', 'የኔ'],
-    ...(admin ? ([['admin', 'አስተዳደር']] as [MarketTab, string][]) : []),
-  ];
-
   const allDeals: DisplayOrder[] = [...deals, ...sampleDeals].sort((a, b) => b.created - a.created);
   const myDeals = allDeals.filter((o) =>
     o.sample ? o.createdBy === myUid || o.members.includes(myUid) : !!me && o.members.includes(me.uid)
   );
-  const done = deals.filter((o) => o.status === 'completed');
-  const newDealsCount = deals.filter((o) => o.status === 'new').length;
-  const activeDealsCount = deals.filter((o) => o.status === 'accepted' || o.status === 'delivered').length;
+  const done = allDeals.filter((o) => o.status === 'completed');
+  const newDealsCount = allDeals.filter((o) => o.status === 'new').length;
+  const activeDealsCount = allDeals.filter(
+    (o) => o.status === 'accepted' || o.status === 'delivered'
+  ).length;
+  const adminBadgeCount = newDealsCount + pendingListings.length;
+
+  const tabs: [MarketTab, string][] = [
+    ['sell', 'ግዛ'],
+    ['buy', 'ሽጥ'],
+    ['deals', 'ግብይቶች'],
+    ['mine', 'የኔ'],
+    ...(admin
+      ? ([['admin', adminBadgeCount > 0 ? `አስተዳደር (${adminBadgeCount})` : 'አስተዳደር']] as [
+          MarketTab,
+          string,
+        ][])
+      : []),
+  ];
 
   const adminQ = adminQuery.trim().toLowerCase();
-  const filteredAdminDeals = deals.filter((o) => {
+  const filteredAdminDeals = allDeals.filter((o) => {
     const statusOk =
       adminDealFilter === 'all' ||
       (adminDealFilter === 'new' && o.status === 'new') ||
@@ -653,34 +751,74 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
           </p>
         </div>
 
-        <p className="text-xs text-[#2d4e43]">
-          {sellerLabel} ➜ {buyerLabel}
-        </p>
-        <p className="text-xs font-semibold text-[#8a6420]">{STATUS[o.status]}</p>
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <p className="text-xs text-[#2d4e43]">
+            {sellerLabel} ➜ {buyerLabel}
+          </p>
+          <span
+            className={`px-2.5 py-0.5 rounded-md border text-[11px] font-bold whitespace-nowrap ${STATUS_STYLE[o.status]}`}
+          >
+            {STATUS[o.status]}
+          </span>
+        </div>
 
-        {/* 4-step platform facilitation progress tracker */}
+        {/* Professional read-only order tracking timeline */}
         {o.status !== 'cancelled' && (
-          <div className="grid grid-cols-4 gap-1 pt-1">
-            {FACILITATION_STEPS.map((st, idx) => {
-              const reached = idx <= stepIdx;
-              return (
-                <div key={st.key} className="space-y-1">
+          <div
+            aria-label={`የትዕዛዝ ሁኔታ፦ ${STATUS[o.status]}`}
+            className="pt-2 pb-1 px-1"
+          >
+            <div className="relative flex items-start justify-between">
+              <div
+                aria-hidden="true"
+                className="absolute top-[9px] left-[12%] right-[12%] h-[2px] bg-[#0d4f3d]/15"
+              />
+              {stepIdx > 0 && (
+                <div
+                  aria-hidden="true"
+                  className="absolute top-[9px] left-[12%] h-[2px] bg-[#0d4f3d] transition-all"
+                  style={{ width: `${Math.min(100, (stepIdx / (FACILITATION_STEPS.length - 1)) * 76)}%` }}
+                />
+              )}
+              {FACILITATION_STEPS.map((st, idx) => {
+                const completed = idx < stepIdx || (o.status === 'completed' && idx === stepIdx);
+                const current = !completed && idx === stepIdx;
+                return (
                   <div
-                    className={`h-1.5 rounded-full transition-colors ${
-                      reached ? 'bg-[#0d4f3d]' : 'bg-[#0d4f3d]/18'
-                    }`}
-                  />
-                  <p
-                    className={`text-[10px] leading-tight truncate ${
-                      reached ? 'font-bold text-[#0d4f3d]' : 'text-[#4c6b60]'
-                    }`}
+                    key={st.key}
+                    className="relative z-10 flex-1 flex flex-col items-center gap-1 text-center"
                   >
-                    {st.label}
-                  </p>
-                </div>
-              );
-            })}
+                    <span
+                      className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold border transition-colors ${
+                        completed
+                          ? 'bg-[#0d4f3d] border-[#0d4f3d] text-white'
+                          : current
+                          ? 'bg-white border-[#0d4f3d] text-[#0d4f3d] ring-2 ring-[#d4af67]/60'
+                          : 'bg-[#f4f8f6] border-[#0d4f3d]/25 text-[#5b776d]'
+                      }`}
+                    >
+                      {completed ? <Check size={11} strokeWidth={3} /> : idx + 1}
+                    </span>
+                    <span
+                      className={`text-[10px] leading-tight ${
+                        completed || current ? 'font-bold text-[#102a22]' : 'text-[#5b776d]'
+                      }`}
+                    >
+                      {st.label}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+            {!admin && (
+              <p className="text-[11px] text-[#3b5b50] text-center pt-2">
+                {STATUS_HINT[o.status]}
+              </p>
+            )}
           </div>
+        )}
+        {!admin && o.status === 'cancelled' && (
+          <p className="text-[11px] text-[#983228]">{STATUS_HINT.cancelled}</p>
         )}
 
         {/* Admin 2-Party Contact Access Directory */}
@@ -829,17 +967,16 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
             <span />
           )}
           <div className="flex flex-wrap items-center gap-2">
-            {/* Admin-led facilitation actions */}
+            {/* Admin-only workflow transition actions */}
             {admin && o.status === 'new' && move('accepted', 'አረጋግጥና አሳልጥ')}
             {admin && o.status === 'accepted' && move('delivered', 'ርክክብ ተፈጽሟል')}
             {admin && o.status === 'delivered' && move('completed', 'ግብይቱን አጠናቅቅ')}
             {admin && o.status === 'cancelled' && move('new', 'ወደ አዲስ መልስ')}
-            {/* Sample preview allows testing the steps */}
-            {o.sample && !admin && o.status === 'new' && move('accepted', 'ቀጣይ ደረጃ (ምሳሌ)')}
-            {o.sample && !admin && o.status === 'accepted' && move('delivered', 'ርክክብ ተፈጸመ (ምሳሌ)')}
-            {/* Buyer confirms receipt to complete deal */}
+            {/* Buyer can ONLY confirm receipt after admin marks delivered */}
             {!admin && party && !selling && o.status === 'delivered' && move('completed', 'ተረክቤያለሁ')}
-            {(party || admin) && (o.status === 'new' || o.status === 'accepted') && (
+            {/* Buyer/seller can ONLY cancel while order is still new (pending); admin can cancel new or accepted */}
+            {((admin && (o.status === 'new' || o.status === 'accepted')) ||
+              (!admin && party && o.status === 'new')) && (
               <button
                 type="button"
                 onClick={() => updateAnyOrder(o, { status: 'cancelled' })}
@@ -968,10 +1105,31 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
             </button>
           </div>
 
-          <div className="relative pt-4 space-y-0.5 text-xs text-[#e6f3ed]">
-            <p className="text-[#f5e5b6] font-medium">
+          <div className="relative pt-4 flex items-center justify-between gap-2 text-xs text-[#e6f3ed]">
+            <p className="text-[#f5e5b6] font-medium truncate">
               ቤት · መኪና · ያገለገሉ ዕቃዎች · የቤት ኪራይ
             </p>
+            {admin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setForm(null);
+                  setTab('admin');
+                  setAdminView('deals');
+                  setDeal(null);
+                  setError('');
+                }}
+                className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/15 border border-[#f5e5b6]/50 text-[#f5e5b6] text-[11px] font-bold hover:bg-white/25 transition"
+              >
+                <ShieldCheck size={13} />
+                <span>አስተዳደር</span>
+                {adminBadgeCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-[#d4af67] text-[#0e261f] text-[10px] font-extrabold leading-none tabular-nums">
+                    {adminBadgeCount}
+                  </span>
+                )}
+              </button>
+            )}
           </div>
         </div>
 
@@ -1081,7 +1239,7 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
         ) : (
           <>
             {/* Frosted Glass Segmented Navigation Tabs */}
-            <div className="aw-glass-subtle rounded-2xl p-1 flex gap-1">
+            <div className="aw-glass-subtle rounded-2xl p-1 flex gap-1 overflow-x-auto no-scrollbar">
               {tabs.map(([k, label]) => {
                 const active = tab === k;
                 const activeCls = k === 'buy' ? 'aw-btn-buy' : 'aw-btn-sell';
@@ -1094,7 +1252,7 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
                       setDeal(null);
                       setError('');
                     }}
-                    className={`flex-1 min-h-[40px] py-2 px-1 rounded-xl text-[11px] font-bold whitespace-nowrap transition ${
+                    className={`flex-1 min-w-fit shrink-0 min-h-[40px] py-2 px-2.5 rounded-xl text-[11px] font-bold whitespace-nowrap transition ${
                       active ? activeCls : 'text-[#1b3d33] hover:bg-white/40'
                     }`}
                   >
@@ -1169,7 +1327,7 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
                     <div className="aw-glass-subtle rounded-2xl p-1 flex gap-1">
                       {(
                         [
-                          ['deals', `ግብይቶች (${deals.length})`],
+                          ['deals', `ግብይቶች (${allDeals.length})`],
                           ['listings', `ልጥፎች (${pendingListings.length})`],
                           ['videos', `ቪዲዮዎች (${videos.length})`],
                         ] as [AdminView, string][]
@@ -1205,6 +1363,26 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
 
                     {adminView === 'deals' && (
                       <div className="space-y-3">
+                        {ordersDenied && me && (
+                          <div className="rounded-2xl bg-[#fbf2f0] border border-[#983228]/30 p-3 space-y-1.5 text-xs text-[#6f1f17]">
+                            <p className="font-bold">
+                              የሁሉንም ተጠቃሚዎች ግብይት ለማየት በFirebase ኮንሶል ውስጥ የእርስዎን UID በ <code>admins</code> ውስጥ ይጨምሩ፦
+                            </p>
+                            <div className="flex items-center justify-between gap-2 bg-white/80 rounded-lg px-2.5 py-1.5">
+                              <span className="font-mono text-[11px] truncate select-all">
+                                {me.uid}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => copyText('admin-uid', me.uid)}
+                                className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#983228] text-white text-[10px] font-bold"
+                              >
+                                {copiedKey === 'admin-uid' ? <Check size={10} /> : <Copy size={10} />}
+                                <span>{copiedKey === 'admin-uid' ? 'ተቀድቷል' : 'ቅዳ'}</span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
                         <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                           {(
                             [
