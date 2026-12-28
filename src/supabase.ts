@@ -22,6 +22,29 @@ function encodeObjectPath(path: string): string {
     .join('/');
 }
 
+const isLegacyJwt = (key: string): boolean => key.split('.').length === 3 && key.startsWith('eyJ');
+
+function inferContentType(file: Blob | File, objectPath: string): string {
+  if (file.type && file.type.trim()) return file.type;
+  const ext = objectPath.split('.').pop()?.toLowerCase() || '';
+  const map: Record<string, string> = {
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    png: 'image/png',
+    webp: 'image/webp',
+    gif: 'image/gif',
+    mp4: 'video/mp4',
+    webm: 'video/webm',
+    mov: 'video/quicktime',
+    m4v: 'video/mp4',
+    mp3: 'audio/mpeg',
+    m4a: 'audio/mp4',
+    wav: 'audio/wav',
+    ogg: 'audio/ogg',
+  };
+  return map[ext] || 'application/octet-stream';
+}
+
 export function uploadMediaToSupabase(
   file: Blob | File,
   objectPath: string,
@@ -40,9 +63,12 @@ export function uploadMediaToSupabase(
     const xhr = new XMLHttpRequest();
     xhr.open('POST', uploadUrl);
     xhr.setRequestHeader('apikey', rawKey);
-    xhr.setRequestHeader('Authorization', `Bearer ${rawKey}`);
+    // New sb_publishable_* keys are NOT JWTs — sending them as Bearer breaks Storage REST auth.
+    if (isLegacyJwt(rawKey)) {
+      xhr.setRequestHeader('Authorization', `Bearer ${rawKey}`);
+    }
     xhr.setRequestHeader('x-upsert', 'false');
-    xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+    xhr.setRequestHeader('Content-Type', inferContentType(file, objectPath));
 
     xhr.upload.onprogress = (ev) => {
       if (ev.lengthComputable) {
@@ -58,12 +84,16 @@ export function uploadMediaToSupabase(
       }
       let msg = `Supabase upload failed (${xhr.status})`;
       try {
-        const parsed = JSON.parse(xhr.responseText) as { message?: string; error?: string };
+        const parsed = JSON.parse(xhr.responseText) as {
+          message?: string;
+          error?: string;
+          statusCode?: string | number;
+        };
         msg = parsed.message || parsed.error || msg;
       } catch {
-        // ignore parse error
+        if (xhr.responseText) msg = `${msg}: ${xhr.responseText.slice(0, 120)}`;
       }
-      reject(new Error(msg));
+      reject(new Error(`${msg} (HTTP ${xhr.status}, bucket: ${SUPABASE_BUCKET})`));
     };
 
     xhr.onerror = () => reject(new Error('Supabase network error'));

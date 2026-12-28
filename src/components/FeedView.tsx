@@ -5,6 +5,7 @@ import * as cloud from '../cloud';
 import type { FeedPost } from '../types';
 import { TextLayer } from './TextLayer';
 import Market from './Market';
+import { maskContactText } from '../contactMask';
 
 interface ActionProps {
   label: string;
@@ -146,7 +147,7 @@ function Slide({
           src={v.src}
           loop
           playsInline
-          preload={near ? 'auto' : 'metadata'}
+          preload={near ? 'metadata' : 'none'}
           onError={() => setFailed(true)}
           onClick={tap}
           onLoadedMetadata={(e) => {
@@ -271,24 +272,26 @@ function Slide({
         <p className="font-bold">{v.creator}</p>
         {v.caption && (
           <p className="text-sm leading-relaxed break-words">
-            {v.caption.split(/(#[\p{L}\p{M}\p{N}_]+)/u).map((part, i) =>
-              i % 2 ? (
-                <button
-                  key={i}
-                  onClick={() => onTag(part)}
-                  className="pointer-events-auto font-bold text-amber-400"
-                >
-                  {part}
-                </button>
-              ) : (
-                part
-              )
-            )}
+            {(v.cat === 'Market' ? maskContactText(v.caption) : v.caption)
+              .split(/(#[\p{L}\p{M}\p{N}_]+)/u)
+              .map((part, i) =>
+                i % 2 ? (
+                  <button
+                    key={i}
+                    onClick={() => onTag(part)}
+                    className="pointer-events-auto font-bold text-amber-400"
+                  >
+                    {part}
+                  </button>
+                ) : (
+                  part
+                )
+              )}
           </p>
         )}
         {v.cat === 'Market' ? (
           <p className="text-xs text-amber-400 mt-1">
-            Order via VidVibe Management · Aleta Wondo Online Hypermarket
+            ግብይት በአስተዳደሩ በኩል ብቻ · 5% ኮሚሽን
           </p>
         ) : (
           v.phone && <p className="text-xs text-amber-400 mt-1">{v.phone}</p>
@@ -429,7 +432,8 @@ export function FeedView({
           mode === 'shop' ? 'invisible pointer-events-none' : ''
         }`}
       >
-        {displayList.map(({ v, slotKey }, idx) => (
+        {mode !== 'shop' &&
+          displayList.map(({ v, slotKey }, idx) => (
           <Slide
             key={slotKey}
             slotKey={slotKey}
@@ -442,7 +446,7 @@ export function FeedView({
               if (social.me) cloud.setFollow(v.uid, !social.follows.includes(v.uid));
               else cloud.login();
             }}
-            active={!introActive && mode !== 'shop' && slotKey === activeSlot}
+            active={!introActive && slotKey === activeSlot}
             onTag={setQuery}
             onProfile={onProfile}
             near={Math.abs(idx - activeSlotIdx) <= 1}
@@ -460,7 +464,7 @@ export function FeedView({
             onShare={() => share(v)}
           />
         ))}
-        {!list.length && (
+        {mode !== 'shop' && !list.length && (
           <p className="pt-32 px-6 text-center text-slate-400">
             {mode === 'following'
               ? 'Follow people to see their posts here.'

@@ -1,6 +1,13 @@
 import { useEffect, useState, type InputHTMLAttributes } from 'react';
-import { ArrowLeft, Play, Plus, Search, Store, X } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, Lock, Play, Plus, Search, ShieldCheck, Store, X } from 'lucide-react';
 import * as cloud from '../cloud';
+import {
+  hasDirectContactInfo,
+  makeDealCode,
+  maskAddress,
+  maskContactText,
+  maskPhone,
+} from '../contactMask';
 import type {
   FeedPost,
   ListingDoc,
@@ -28,11 +35,26 @@ const goldBtn = 'aw-btn-gold px-4 py-2.5 rounded-xl text-sm font-bold whitespace
 const glassCard = 'aw-glass rounded-2xl p-4 space-y-2.5 text-sm';
 
 const STATUS: Record<OrderStatus, string> = {
-  new: 'አዲስ',
-  accepted: 'ተቀባይነት አግኝቷል',
-  delivered: 'ደርሷል',
+  new: 'አዲስ · የአስተዳደር ማረጋገጫ ይጠብቃል',
+  accepted: 'አስተዳደሩ አረጋግጧል · እየተሳለጠ',
+  delivered: 'ርክክብ ተፈጽሟል',
   completed: 'ተጠናቋል',
   cancelled: 'ተሰርዟል',
+};
+
+const FACILITATION_STEPS: { key: OrderStatus; label: string }[] = [
+  { key: 'new', label: 'ተመዝግቧል' },
+  { key: 'accepted', label: 'ተረጋግጧል' },
+  { key: 'delivered', label: 'ርክክብ' },
+  { key: 'completed', label: 'ተጠናቋል' },
+];
+
+const STEP_INDEX: Record<OrderStatus, number> = {
+  new: 0,
+  accepted: 1,
+  delivered: 2,
+  completed: 3,
+  cancelled: -1,
 };
 
 const CATEGORY_OPTIONS: [MarketCategory, string][] = [
@@ -217,6 +239,7 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
   const [deal, setDeal] = useState<DealDraft | null>(null);
   const [activeVideo, setActiveVideo] = useState<FeedPost | null>(null);
   const [q, setQ] = useState('');
+  const [adminNoteDrafts, setAdminNoteDrafts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -237,12 +260,16 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
   }, [sampleDeals]);
 
   useEffect(() => {
-    setAdmin(false);
-    if (!me) return;
+    if (!me) {
+      setAdmin(false);
+      return;
+    }
+    const ownerMatch = cloud.isMarketAdmin(me);
+    setAdmin(ownerMatch);
     let active = true;
     cloud.isAdmin(me.uid).then(
       (ok) => {
-        if (active) setAdmin(ok);
+        if (active) setAdmin(ownerMatch || ok);
       },
       () => {}
     );
@@ -347,13 +374,16 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
         members: [buyer, seller],
         createdBy: myUid,
         status: 'new',
+        dealCode: makeDealCode(),
+        adminNote: 'ትዕዛዝዎ ተመዝግቧል። የአለታ ወንዶ አስተዳደር ከሁለቱም ወገኖች ጋር በመነጋገር ግብይቱን ያሳልጣል።',
+        contactsReleased: false,
         created: Date.now(),
         sample: true,
       };
       setSampleDeals((prev) => [previewOrder, ...prev]);
       setDeal(null);
       setError('');
-      setNotice('የምሳሌ ትዕዛዝዎ በ «ግብይቶች» ውስጥ ተመዝግቧል።');
+      setNotice('የምሳሌ ትዕዛዝዎ በ «ግብይቶች» ውስጥ ተመዝግቧል — መገናኛ መረጃዎ ተደብቋል።');
       setTab('deals');
       return;
     }
@@ -362,11 +392,16 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
       await cloud.placeOrder(deal.item, qty, deal.address.trim(), deal.phone.trim(), RATE);
       setDeal(null);
       setTab('deals');
-      setNotice('ትዕዛዝዎ ተልኳል።');
+      setNotice('ትዕዛዝዎ ተልኳል። ስልክና አድራሻዎ ተደብቆ አስተዳደሩ ግብይቱን ያሳልጣል።');
     });
   };
 
-  const updateAnyOrder = (o: DisplayOrder, patch: Partial<Pick<OrderDoc, 'status' | 'feePaid'>>) => {
+  const updateAnyOrder = (
+    o: DisplayOrder,
+    patch: Partial<
+      Pick<OrderDoc, 'status' | 'feePaid' | 'adminNote' | 'contactsReleased' | 'facilitatedBy'>
+    >
+  ) => {
     if (o.sample) {
       setSampleDeals((prev) =>
         prev.map((x) => (x.id === o.id ? { ...x, ...patch } : x))
@@ -386,7 +421,7 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
     const term = q.trim().toLowerCase();
     if (!term) return true;
     const catLabel = i.category ? CATEGORY_LABEL[i.category] : '';
-    return (i.title + ' ' + i.area + ' ' + i.sellerName + ' ' + catLabel)
+    return (i.title + ' ' + i.area + ' ' + (admin ? i.sellerName : '') + ' ' + catLabel)
       .toLowerCase()
       .includes(term);
   };
@@ -424,64 +459,203 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
     const viewerUid = o.sample ? myUid : me?.uid || '';
     const selling = !!viewerUid && o.seller === viewerUid;
     const party = !!viewerUid && (selling || o.buyer === viewerUid);
+    const canSeeContacts = admin || !!o.contactsReleased;
+    const code = o.dealCode || makeDealCode(o.id);
+    const stepIdx = STEP_INDEX[o.status];
+    const draftNote =
+      adminNoteDrafts[o.id] !== undefined ? adminNoteDrafts[o.id] : o.adminNote || '';
+
+    const sellerLabel =
+      canSeeContacts || selling ? o.sellerName : `የተረጋገጠ ሻጭ (${code})`;
+    const buyerLabel =
+      canSeeContacts || (party && !selling) ? o.buyerName : `የተረጋገጠ ገዢ (${code})`;
+
     const move = (s: OrderStatus, label: string) => (
-      <button onClick={() => updateAnyOrder(o, { status: s })} className={goldBtn}>
+      <button
+        type="button"
+        onClick={() =>
+          updateAnyOrder(o, {
+            status: s,
+            ...(admin ? { facilitatedBy: me?.displayName || 'VidVibe Admin' } : {}),
+          })
+        }
+        className={goldBtn}
+      >
         {label}
       </button>
     );
+
     return (
       <article key={o.id} className={glassCard}>
         <div className="flex items-start justify-between gap-2">
-          <p className="font-bold text-[#102a22] leading-snug">
-            <span className="tabular-nums">{o.qty}</span> × {o.title}
-          </p>
+          <div className="min-w-0 space-y-0.5">
+            <p className="text-[11px] font-semibold text-[#3b5b50] tabular-nums">
+              የግብይት ኮድ፦ {code}
+              {o.sample ? ' · ምሳሌ' : ''}
+            </p>
+            <p className="font-bold text-[#102a22] leading-snug">
+              <span className="tabular-nums">{o.qty}</span> × {maskContactText(o.title)}
+            </p>
+          </div>
           <p className="font-extrabold text-[#0d4f3d] tabular-nums whitespace-nowrap">
             {formatBirr(o.total)} <span className="text-xs font-semibold">ብር</span>
           </p>
         </div>
 
         <p className="text-xs text-[#2d4e43]">
-          {o.sellerName} ➜ {o.buyerName} · <b className="text-[#8a6420]">{STATUS[o.status]}</b>
-          {o.sample && <span className="text-[#4c6b60]"> · ምሳሌ</span>}
+          {sellerLabel} ➜ {buyerLabel}
         </p>
+        <p className="text-xs font-semibold text-[#8a6420]">{STATUS[o.status]}</p>
 
-        <p className="text-xs text-[#315046] break-words select-all">
-          {o.address} · <span className="tabular-nums">{o.phone}</span>
-        </p>
+        {/* 4-step platform facilitation progress tracker */}
+        {o.status !== 'cancelled' && (
+          <div className="grid grid-cols-4 gap-1 pt-1">
+            {FACILITATION_STEPS.map((st, idx) => {
+              const reached = idx <= stepIdx;
+              return (
+                <div key={st.key} className="space-y-1">
+                  <div
+                    className={`h-1.5 rounded-full transition-colors ${
+                      reached ? 'bg-[#0d4f3d]' : 'bg-[#0d4f3d]/18'
+                    }`}
+                  />
+                  <p
+                    className={`text-[10px] leading-tight truncate ${
+                      reached ? 'font-bold text-[#0d4f3d]' : 'text-[#4c6b60]'
+                    }`}
+                  >
+                    {st.label}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Masked / Released Contact Block */}
+        <div className="rounded-xl bg-white/55 border border-[#0d4f3d]/15 px-3 py-2 space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[11px] font-bold text-[#0d4f3d] flex items-center gap-1.5">
+              {canSeeContacts ? <ShieldCheck size={13} /> : <Lock size={13} />}
+              <span>
+                {canSeeContacts
+                  ? admin
+                    ? 'የአስተዳደር እይታ (ሙሉ መረጃ)'
+                    : 'በአስተዳደሩ የተገለጸ መገናኛ'
+                  : 'የመገናኛ መረጃ ተደብቋል'}
+              </span>
+            </p>
+            {admin && (
+              <button
+                type="button"
+                onClick={() =>
+                  updateAnyOrder(o, { contactsReleased: !o.contactsReleased })
+                }
+                className="text-[11px] font-semibold text-[#0d4f3d] underline underline-offset-2 flex items-center gap-1 shrink-0"
+              >
+                {o.contactsReleased ? <EyeOff size={12} /> : <Eye size={12} />}
+                <span>{o.contactsReleased ? 'መረጃ ደብቅ' : 'መረጃ ግለጽ'}</span>
+              </button>
+            )}
+          </div>
+          <p className="text-xs text-[#234339] break-words tabular-nums">
+            {canSeeContacts ? (
+              <span className="select-all">
+                {o.address} · {o.phone}
+              </span>
+            ) : (
+              <>
+                {maskAddress(o.address)} · {maskPhone(o.phone)}
+              </>
+            )}
+          </p>
+        </div>
+
+        {/* Platform Facilitation Update Note */}
+        {o.adminNote && !admin && (
+          <div className="rounded-xl bg-[#f7eed4]/75 border border-[#c9a24b]/35 px-3 py-2 text-xs text-[#3b2c0c] leading-relaxed">
+            <span className="font-bold">የአስተዳደሩ መልእክት፦</span> {o.adminNote}
+          </div>
+        )}
+
+        {admin && (
+          <div className="space-y-2 pt-1">
+            <input
+              aria-label="የአስተዳደር ማስታወሻ"
+              placeholder="ለገዢና ለሻጭ የማሳለጫ መልእክት (ምሳሌ፦ ቀጠሮ ተይዟል)"
+              value={draftNote}
+              onChange={(e) =>
+                setAdminNoteDrafts((prev) => ({ ...prev, [o.id]: e.target.value }))
+              }
+              className="aw-input w-full rounded-xl px-3 py-2 text-xs"
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  updateAnyOrder(o, {
+                    adminNote: draftNote.trim(),
+                    facilitatedBy: me?.displayName || 'VidVibe Admin',
+                  });
+                  setNotice('የማሳለጫ መልእክቱ ተቀምጧል።');
+                }}
+                className="text-xs font-bold text-[#0d4f3d] underline underline-offset-2"
+              >
+                ማስታወሻ አስቀምጥ
+              </button>
+              {!o.sample && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onChat(o.buyer)}
+                    className="text-xs font-bold text-[#0d4f3d] underline underline-offset-2"
+                  >
+                    ለገዢ መልእክት
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChat(o.seller)}
+                    className="text-xs font-bold text-[#983228] underline underline-offset-2"
+                  >
+                    ለሻጭ መልእክት
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
 
         <div className="pt-2 border-t aw-divider flex items-center justify-between gap-2 flex-wrap">
           <p className="text-xs text-[#456359] tabular-nums">
-            ኮሚሽን (5% ከሻጩ)፦ {formatBirr(o.fee)} ብር {o.feePaid ? '· ✓ ተከፍሏል' : ''}
+            የአስተዳደር ኮሚሽን (5% ከሻጩ)፦ {formatBirr(o.fee)} ብር{' '}
+            {o.feePaid ? '· ✓ ተከፍሏል' : ''}
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            {party && o.status === 'new' && (o.sample || (me && o.createdBy !== me.uid)) &&
-              move('accepted', 'ተቀበል')}
-            {selling && o.status === 'accepted' && move('delivered', 'አድርሻለሁ')}
+            {/* Admin-led facilitation actions */}
+            {admin && o.status === 'new' && move('accepted', 'አረጋግጥና አሳልጥ')}
+            {admin && o.status === 'accepted' && move('delivered', 'ርክክብ ተፈጽሟል')}
+            {/* Sample preview allows testing the buyer/admin steps */}
+            {o.sample && !admin && o.status === 'new' && move('accepted', 'አስተዳደር አረጋገጠ (ምሳሌ)')}
+            {o.sample && !admin && o.status === 'accepted' && move('delivered', 'ርክክብ ተፈጸመ (ምሳሌ)')}
+            {/* Buyer confirms receipt to complete deal */}
             {party && !selling && o.status === 'delivered' && move('completed', 'ተረክቤያለሁ')}
             {(party || admin) && (o.status === 'new' || o.status === 'accepted') && (
               <button
+                type="button"
                 onClick={() => updateAnyOrder(o, { status: 'cancelled' })}
                 className="text-xs font-semibold text-[#983228] underline underline-offset-2 px-1 py-1"
               >
                 ሰርዝ
               </button>
             )}
-            {party && (
-              <button
-                onClick={() => {
-                  if (o.sample) {
-                    setNotice('ይህ የምሳሌ ግብይት ነው። በእውነተኛ ልጥፍ ላይ ቀጥታ መልእክት መላክ ይችላሉ።');
-                    return;
-                  }
-                  onChat(selling ? o.buyer : o.seller);
-                }}
-                className="text-xs font-semibold text-[#0d4f3d] underline underline-offset-2 px-1 py-1"
-              >
-                መልእክት
-              </button>
+            {!admin && party && (
+              <span className="text-[11px] font-medium text-[#3b5b50]">
+                ግንኙነት በአስተዳደሩ በኩል ብቻ
+              </span>
             )}
             {o.sample && (
               <button
+                type="button"
                 onClick={() => removeSampleDeal(o.id)}
                 className="text-xs text-[#4c6b60] underline underline-offset-2 px-1 py-1"
               >
@@ -490,6 +664,7 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
             )}
             {admin && !o.sample && o.status === 'completed' && !o.feePaid && (
               <button
+                type="button"
                 onClick={() => updateAnyOrder(o, { feePaid: true })}
                 className={goldBtn}
               >
@@ -509,6 +684,7 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
         src={birrPatternBg}
         alt=""
         aria-hidden="true"
+        decoding="async"
         referrerPolicy="no-referrer"
         className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none"
       />
@@ -528,6 +704,7 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
           <img
             src={shopHeaderImg}
             alt="አለታ ወንዶ ኦንላይን ሃይፐር ማርኬት"
+            decoding="async"
             referrerPolicy="no-referrer"
             className="absolute inset-0 w-full h-full object-cover"
           />
@@ -600,7 +777,7 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
               ቤት · መኪና · ያገለገሉ ዕቃዎች · የቤት ኪራይ
             </p>
             <p className="tabular-nums text-white/85">
-              {sellerCount} አቅራቢዎች · {buyerCount} ፈላጊዎች · 5% ኮሚሽን
+              መገናኛ መረጃ ይደበቃል · በአስተዳደሩ በኩል · 5% ኮሚሽን
             </p>
           </div>
         </div>
@@ -684,7 +861,12 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
               }
             )}
             {renderInput(form, setForm, 'area', 'ሰፈር / ቀበሌ', { maxLength: 60 })}
-            {renderInput(form, setForm, 'desc', 'መግለጫ', { maxLength: 200 })}
+            {renderInput(form, setForm, 'desc', 'መግለጫ (ስልክ / ሊንክ አይጻፉ)', { maxLength: 200 })}
+            {(hasDirectContactInfo(form.title) || hasDirectContactInfo(form.desc)) && (
+              <p className="text-xs font-semibold text-[#983228] leading-relaxed">
+                ስልክ ቁጥር፣ ኢሜይል፣ ሊንክ ወይም @username በራስ-ሰር ይደበቃል። ሁሉም ግብይቶች በአስተዳደሩ በኩል ይከናወናሉ።
+              </p>
+            )}
             <input
               type="file"
               accept="image/*"
@@ -693,7 +875,7 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
               className={field}
             />
             <p className="text-xs text-[#3b594f] leading-relaxed">
-              አስተዳዳሪው ሲያጸድቅ ይታያል። ግብይት ሲጠናቀቅ አቅራቢው/ሻጩ 5% ኮሚሽን ይከፍላል።
+              አስተዳዳሪው ሲያጸድቅ ይታያል። መገናኛ መረጃዎ ከተጠቃሚዎች ተደብቆ ግብይቱ በአስተዳደሩ በኩል ይሳለጣል (5% ኮሚሽን)።
             </p>
             <button
               type="button"
@@ -780,7 +962,7 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
                           </h3>
                         </div>
                         <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
-                          {videos.map((v) => (
+                          {videos.map((v, idx) => (
                             <button
                               key={v.id}
                               type="button"
@@ -791,6 +973,8 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
                                 <img
                                   src={v.src}
                                   alt={v.caption || v.creator}
+                                  loading="lazy"
+                                  decoding="async"
                                   referrerPolicy="no-referrer"
                                   className="w-full h-full object-cover"
                                 />
@@ -799,7 +983,7 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
                                   src={v.src}
                                   muted
                                   playsInline
-                                  preload="metadata"
+                                  preload={idx < 2 ? 'metadata' : 'none'}
                                   className="w-full h-full object-cover"
                                 />
                               )}
@@ -810,9 +994,13 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
                                 </span>
                               )}
                               <div className="absolute inset-x-0 bottom-0 p-2 text-white">
-                                <p className="text-[11px] font-bold truncate">{v.creator}</p>
+                                <p className="text-[11px] font-bold truncate">
+                                  {admin ? v.creator : 'የተረጋገጠ አቅራቢ'}
+                                </p>
                                 {v.caption && (
-                                  <p className="text-[10px] text-white/85 truncate">{v.caption}</p>
+                                  <p className="text-[10px] text-white/85 truncate">
+                                    {maskContactText(v.caption)}
+                                  </p>
                                 )}
                               </div>
                             </button>
@@ -882,6 +1070,8 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
                           <img
                             src={i.photo}
                             alt={i.title}
+                            loading="lazy"
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             className="w-20 h-20 rounded-xl object-cover shrink-0 border border-white/80 shadow-sm"
                           />
@@ -898,7 +1088,7 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
                             {i.sample ? ' · ምሳሌ' : ''}
                           </p>
                           <h3 className="font-bold text-[#102a22] text-sm leading-snug break-words">
-                            {i.title}
+                            {admin ? i.title : maskContactText(i.title)}
                           </h3>
                           <p className="text-lg font-extrabold text-[#0d4f3d] tabular-nums">
                             {formatBirr(i.price)}{' '}
@@ -930,11 +1120,21 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
 
                       {i.desc && (
                         <p className="text-xs text-[#28463c] leading-relaxed break-words">
-                          {i.desc}
+                          {admin ? i.desc : maskContactText(i.desc)}
                         </p>
                       )}
 
-                      <p className="text-xs text-[#456359]">{i.sellerName}</p>
+                      <p className="text-xs text-[#456359]">
+                        {admin || i.uid === me?.uid
+                          ? i.sellerName
+                          : i.type === 'sell'
+                          ? i.category === 'house_rent'
+                            ? 'የተረጋገጠ አከራይ · ስልክ በአስተዳደሩ የተደበቀ'
+                            : 'የተረጋገጠ ሻጭ · ስልክ በአስተዳደሩ የተደበቀ'
+                          : i.category === 'house_rent'
+                          ? 'የተረጋገጠ ተከራይ · ስልክ በአስተዳደሩ የተደበቀ'
+                          : 'የተረጋገጠ ገዢ · ስልክ በአስተዳደሩ የተደበቀ'}
+                      </p>
 
                       {tab === 'mine' && (
                         <p className="text-xs font-semibold text-[#8a6420]">
@@ -1000,10 +1200,13 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
                           {renderInput(deal, setDeal, 'address', 'አድራሻ (ሰፈር / ምልክት)', {
                             maxLength: 120,
                           })}
-                          {renderInput(deal, setDeal, 'phone', 'የእርስዎ ስልክ ቁጥር', {
+                          {renderInput(deal, setDeal, 'phone', 'የእርስዎ ስልክ ቁጥር (ለአስተዳደሩ ብቻ)', {
                             inputMode: 'tel',
                             maxLength: 15,
                           })}
+                          <p className="text-[11px] text-[#3b5b50] leading-relaxed">
+                            ስልክ ቁጥርዎና ዝርዝር አድራሻዎ ለሌላኛው ወገን አይታይም፤ የአለታ ወንዶ አስተዳደር ብቻ አግኝቶዎት ግብይቱን ያሳልጣል።
+                          </p>
                           <div className="flex items-center justify-between text-xs text-[#28463c] tabular-nums">
                             <span>
                               ጠቅላላ{isRent ? ` (${+deal.qty || 0} ወር)` : ''}፦{' '}
@@ -1025,7 +1228,7 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
                             disabled={busy}
                             className={`${goldBtn} w-full min-h-[44px] disabled:opacity-60`}
                           >
-                            አረጋግጥ
+                            በአስተዳደሩ በኩል አረጋግጥ
                           </button>
                         </div>
                       )}
@@ -1086,14 +1289,16 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
 
             <div className="p-3.5 bg-[#0e261f] text-white flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-sm font-bold truncate">{activeVideo.creator}</p>
+                <p className="text-sm font-bold truncate">
+                  {admin ? activeVideo.creator : 'የተረጋገጠ አቅራቢ'}
+                </p>
                 {activeVideo.caption && (
                   <p className="text-xs text-white/80 line-clamp-2 break-words">
-                    {activeVideo.caption}
+                    {admin ? activeVideo.caption : maskContactText(activeVideo.caption)}
                   </p>
                 )}
               </div>
-              {activeVideo.uid && (!me || activeVideo.uid !== me.uid) && (
+              {admin && activeVideo.uid && (!me || activeVideo.uid !== me.uid) ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -1106,6 +1311,10 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
                 >
                   መልእክት
                 </button>
+              ) : (
+                <p className="text-[11px] font-semibold text-[#f0dca8] shrink-0 text-right max-w-[140px]">
+                  በአስተዳደሩ በኩል ይገናኙ
+                </p>
               )}
             </div>
           </div>

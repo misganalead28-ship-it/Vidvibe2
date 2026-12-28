@@ -15,7 +15,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
-  getFirestore,
+  initializeFirestore,
   limit,
   onSnapshot,
   orderBy,
@@ -43,6 +43,7 @@ import type {
   PublishPayload,
 } from './types';
 import { isSupabaseMediaEnabled, uploadMediaToSupabase } from './supabase';
+import { makeDealCode, maskContactText } from './contactMask';
 
 const firebaseConfig = {
   apiKey: 'AIzaSyAvoofHzzLMGjBbuHEG3HW5MLBXumJXzgk',
@@ -55,7 +56,9 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
-const db = getFirestore(app);
+const db = initializeFirestore(app, {
+  experimentalAutoDetectLongPolling: true,
+});
 
 const CLOUDINARY_BASE = 'https://api.cloudinary.com/v1_1/f6lrerbz';
 const CLOUDINARY_PRESET = 'Vidvibe';
@@ -256,7 +259,9 @@ async function uploadMedia(
       const publicUrl = await uploadMediaToSupabase(file, `${folder}/${uid}/${filename}`, onProgress);
       return { secure_url: publicUrl, provider: 'supabase' };
     } catch (err) {
-      console.warn('VidVibe: Supabase Storage upload failed, falling back to Cloudinary.', err);
+      const reason = err instanceof Error ? err.message : 'Supabase upload failed';
+      console.warn('VidVibe: Supabase Storage upload failed, falling back to Cloudinary.', reason);
+      errorListener?.(`Supabase: ${reason} — uploaded via Cloudinary instead.`, 'supabase-fallback');
       onProgress(0);
     }
   }
@@ -1039,10 +1044,10 @@ export const addListing = async ({
     sellerName: user.displayName || 'User',
     type,
     category: category || 'used_goods',
-    title: title.trim(),
+    title: maskContactText(title.trim()),
     price: +price,
     area: area.trim(),
-    desc: desc.trim(),
+    desc: maskContactText(desc.trim()),
     photo,
     status: 'pending',
     created: Date.now(),
@@ -1084,13 +1089,19 @@ export const placeOrder = (
     members: [buyer, seller],
     createdBy: user.uid,
     status: 'new',
+    dealCode: makeDealCode(),
+    adminNote: '',
+    contactsReleased: false,
+    facilitatedBy: '',
     created: Date.now(),
   });
 };
 
 export const updateOrder = (
   id: string,
-  patch: Partial<Pick<OrderDoc, 'status' | 'feePaid'>>
+  patch: Partial<
+    Pick<OrderDoc, 'status' | 'feePaid' | 'adminNote' | 'contactsReleased' | 'facilitatedBy'>
+  >
 ) => updateDoc(doc(db, 'orders', id), patch);
 
 export type { User };

@@ -283,5 +283,9 @@ export interface OrderDoc {
   members: string[];
   createdBy: string;
   status: OrderStatus;
+  dealCode?: string;
+  adminNote?: string;
+  contactsReleased?: boolean;
+  facilitatedBy?: string;
   created: number;
 }
