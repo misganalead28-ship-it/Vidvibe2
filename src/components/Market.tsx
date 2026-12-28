@@ -144,6 +144,7 @@ export default function Market({
   const admin = dbAdmin || cloud.isMarketAdmin(me);
   const [form, setForm] = useState<NewListingInput | null>(null);
   const [deal, setDeal] = useState<DealDraft | null>(null);
+  const [openedDealId, setOpenedDealId] = useState('');
   const [activeVideo, setActiveVideo] = useState<FeedPost | null>(null);
   const [q, setQ] = useState('');
   const [adminNoteDrafts, setAdminNoteDrafts] = useState<Record<string, string>>({});
@@ -489,6 +490,9 @@ export default function Market({
     adminView === 'videos' && filteredAdminVideos.length
       ? filteredAdminVideos[currentAdminIdx] || filteredAdminVideos[0]
       : null;
+  const openedDeal = openedDealId
+    ? allDeals.find((o) => o.id === openedDealId) || null
+    : null;
 
   const stepAdmin = (delta: number) => {
     if (!activeAdminList.length) return;
@@ -1095,8 +1099,85 @@ export default function Market({
 
             {tab === 'deals' ? (
               <div className="space-y-3">
-                {myDeals.map(dealCard)}
-                {!myDeals.length && (
+                {myDeals.length > 0 ? (
+                  <div className="aw-glass rounded-2xl overflow-hidden">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="bg-[#0d4f3d]/[0.08] border-b border-[#0d4f3d]/15 text-[10px] font-bold text-[#0d4f3d]">
+                            <th className="hidden sm:table-cell py-2.5 pl-3 pr-2 whitespace-nowrap">
+                              ኮድ
+                            </th>
+                            <th className="py-2.5 pl-3 sm:pl-2 pr-2">እቃ</th>
+                            <th className="py-2.5 px-2 text-right whitespace-nowrap">
+                              ዋጋ (ብር)
+                            </th>
+                            <th className="py-2.5 px-2 text-center whitespace-nowrap">
+                              ሁኔታ
+                            </th>
+                            <th className="py-2.5 pl-1 pr-2.5 text-right whitespace-nowrap">
+                              <span className="sr-only">ክፈት</span>
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#0d4f3d]/10 text-xs">
+                          {myDeals.map((o) => {
+                            const code = o.dealCode || makeDealCode(o.id);
+                            const titleText = admin
+                              ? o.title
+                              : maskContactText(o.title);
+                            return (
+                              <tr
+                                key={o.id}
+                                onClick={() => setOpenedDealId(o.id)}
+                                className="hover:bg-white/50 active:bg-white/65 transition-colors cursor-pointer"
+                              >
+                                <td className="hidden sm:table-cell py-2.5 pl-3 pr-2 text-[11px] font-mono font-semibold text-[#3b5b50] whitespace-nowrap align-middle">
+                                  {code}
+                                </td>
+                                <td className="py-2.5 pl-3 sm:pl-2 pr-2 max-w-[130px] sm:max-w-[200px] align-middle">
+                                  <p className="font-bold text-[#102a22] text-[11px] leading-snug truncate">
+                                    {titleText}
+                                  </p>
+                                  <p className="text-[10px] text-[#456359] tabular-nums sm:hidden truncate">
+                                    {code} · {o.qty}×
+                                  </p>
+                                  <p className="hidden sm:block text-[10px] text-[#456359] tabular-nums">
+                                    ብዛት፦ {o.qty}
+                                  </p>
+                                </td>
+                                <td className="py-2.5 px-2 text-right font-extrabold text-[#0d4f3d] text-[11px] tabular-nums whitespace-nowrap align-middle">
+                                  {formatBirr(o.total)}
+                                </td>
+                                <td className="py-2.5 px-1.5 text-center align-middle">
+                                  <span
+                                    className={`inline-block px-1.5 py-0.5 rounded-md border text-[10px] font-bold whitespace-nowrap ${STATUS_STYLE[o.status]}`}
+                                  >
+                                    {STATUS[o.status]}
+                                  </span>
+                                </td>
+                                <td className="py-2.5 pl-1 pr-2.5 text-right align-middle whitespace-nowrap">
+                                  <button
+                                    type="button"
+                                    aria-label={`${titleText} ዝርዝር ክፈት`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setOpenedDealId(o.id);
+                                    }}
+                                    className="inline-flex items-center gap-0.5 px-2.5 py-1.5 rounded-lg bg-[#0d4f3d] text-white text-[10px] font-bold shadow-sm hover:bg-[#093b2d] active:scale-95 transition whitespace-nowrap"
+                                  >
+                                    <span>ክፈት</span>
+                                    <ChevronRight size={12} />
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                ) : (
                   <div className="aw-glass rounded-2xl p-8 text-center space-y-2">
                     <p className="font-bold text-[#102a22]">እስካሁን ግብይት የለም።</p>
                     <p className="text-xs text-[#3c5a50]">
@@ -1781,6 +1862,40 @@ export default function Market({
                   )}
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+      {openedDeal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`የግብይት ዝርዝር ${openedDeal.dealCode || makeDealCode(openedDeal.id)}`}
+          className="fixed inset-0 z-50 bg-[#0b231c]/70 backdrop-blur-sm flex items-center justify-center p-3"
+          onClick={() => setOpenedDealId('')}
+        >
+          <div
+            className="w-full max-w-lg max-h-[85dvh] rounded-3xl overflow-hidden bg-[#eef5f1] shadow-2xl border border-white/60 flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 bg-[#0d4f3d] text-white flex items-center justify-between gap-2 shrink-0">
+              <div className="min-w-0">
+                <p className="text-xs font-bold truncate">የግብይት ዝርዝር</p>
+                <p className="text-[10px] text-[#f0dca8] font-mono tabular-nums">
+                  {openedDeal.dealCode || makeDealCode(openedDeal.id)}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="ዝጋ"
+                onClick={() => setOpenedDealId('')}
+                className="shrink-0 w-8 h-8 rounded-full bg-white/15 border border-white/25 text-white flex items-center justify-center hover:bg-white/25 transition"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="p-3 overflow-y-auto overscroll-y-contain">
+              {dealCard(openedDeal)}
             </div>
           </div>
         </div>
