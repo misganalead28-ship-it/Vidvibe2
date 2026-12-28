@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { Pencil, Send, ShieldCheck } from 'lucide-react';
+import { Pencil, Send } from 'lucide-react';
 import * as cloud from '../cloud';
 import type { FeedPost, LiveRoomDoc, MessageDoc, PersonProfile, PostDoc } from '../types';
 
@@ -346,10 +346,9 @@ interface ProfileProps {
   videos: FeedPost[];
   name: string;
   toast: (msg: string) => void;
-  onOpenAdmin?: () => void;
 }
 
-export function Profile({ social, videos, name, toast, onOpenAdmin }: ProfileProps) {
+export function Profile({ social, videos, name, toast }: ProfileProps) {
   const mine = videos.filter((v) => v.mine);
   const [editing, setEditing] = useState(false);
 
@@ -392,6 +391,23 @@ export function Profile({ social, videos, name, toast, onOpenAdmin }: ProfilePro
           {social.profile.username && (
             <p className="text-sm text-slate-400">@{social.profile.username}</p>
           )}
+          {social.me && (
+            <div className="space-y-0.5 mt-0.5">
+              <p className="text-xs text-slate-400 truncate">
+                {cloud.getUserEmails(social.me).join(', ') || 'No email on account'}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(social.me!.uid).catch(() => {});
+                  toast('UID copied');
+                }}
+                className="text-[10px] font-mono text-slate-500 hover:text-amber-400 truncate max-w-full block text-left"
+              >
+                UID: {social.me.uid}
+              </button>
+            </div>
+          )}
         </div>
         {social.me && (
           <button
@@ -421,16 +437,6 @@ export function Profile({ social, videos, name, toast, onOpenAdmin }: ProfilePro
         >
           {social.me ? 'Sign out' : 'Sign in with Google'}
         </button>
-        {onOpenAdmin && (
-          <button
-            type="button"
-            onClick={onOpenAdmin}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#d4af67] text-[#0e261f] text-sm font-extrabold shadow-md hover:bg-[#e0be78] transition"
-          >
-            <ShieldCheck size={15} />
-            <span>አስተዳደር</span>
-          </button>
-        )}
       </div>
       <div className="grid grid-cols-2 my-5 py-5 rounded-3xl bg-gradient-to-br from-[#3F5BD9] to-[#263EA8] text-white shadow-xl text-center">
         <div>

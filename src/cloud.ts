@@ -89,12 +89,28 @@ const reportError = (err: unknown) => {
     errorListener?.('Sign-in popup was blocked by your browser. Allow popups and try again.', code);
     return;
   }
+  if (
+    code === 'auth/web-storage-unsupported' ||
+    code === 'auth/operation-not-supported-in-this-environment'
+  ) {
+    errorListener?.(
+      'Browser blocked sign-in storage inside this preview. Open the app in a full browser tab and sign in.',
+      code
+    );
+    return;
+  }
   const msg = code || e?.message || 'Something went wrong';
   console.error('VidVibe:', msg, err);
   errorListener?.(msg, code);
 };
 
-export const login = () => signInWithPopup(auth, new GoogleAuthProvider()).catch(reportError);
+export const login = () => {
+  const provider = new GoogleAuthProvider();
+  provider.addScope('email');
+  provider.addScope('profile');
+  provider.setCustomParameters({ prompt: 'select_account' });
+  return signInWithPopup(auth, provider).catch(reportError);
+};
 
 export const logout = () => signOut(auth).catch(reportError);
 
@@ -825,8 +841,18 @@ export const watchLiveSignals = (
 export const OWNER_EMAIL = 'misganalead28@gmail.com';
 export const BROKER_DEFAULT_FEE_PCT = 5;
 
+export const getUserEmails = (user: User | null): string[] => {
+  if (!user) return [];
+  const emails = new Set<string>();
+  if (user.email) emails.add(user.email.trim().toLowerCase());
+  for (const p of user.providerData || []) {
+    if (p?.email) emails.add(p.email.trim().toLowerCase());
+  }
+  return Array.from(emails);
+};
+
 export const isMarketAdmin = (user: User | null): boolean =>
-  !!user?.email && user.email.trim().toLowerCase() === OWNER_EMAIL;
+  getUserEmails(user).includes(OWNER_EMAIL);
 
 const makeOpaqueCode = (prefix: string): string => {
   const num = Math.floor(1000 + Math.random() * 9000);

@@ -2,9 +2,12 @@ import { useEffect, useState, type InputHTMLAttributes } from 'react';
 import {
   ArrowLeft,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Eye,
   EyeOff,
+  LogIn,
   MessageCircle,
   Phone,
   Play,
@@ -32,16 +35,8 @@ import type {
 } from '../types';
 import birrPatternBg from '../assets/images/birr_pattern_bg_1798285858553.jpg';
 import shopHeaderImg from '../assets/images/aleta_shop_header_1798285859152.jpg';
-import houseSaleImg from '../assets/images/aw_house_sale_1798291327231.jpg';
-import carSaleImg from '../assets/images/aw_car_sale_1798291326880.jpg';
-import usedGoodsImg from '../assets/images/aw_used_goods_1798291326044.jpg';
-import houseRentImg from '../assets/images/aw_house_rent_1798291326838.jpg';
-import usedElectronicsImg from '../assets/images/aw_used_electronics_1798291328679.jpg';
-import rentCottageImg from '../assets/images/aw_rent_cottage_1798291329214.jpg';
 
 const RATE = 0.05;
-const SAMPLE_UID_PREFIX = 'sample-';
-const SAMPLE_DEALS_KEY = 'vidvibe-aw-sample-deals-v2';
 
 const field = 'aw-input w-full rounded-xl p-3 text-base';
 const goldBtn = 'aw-btn-gold px-4 py-2.5 rounded-xl text-sm font-bold whitespace-nowrap';
@@ -112,146 +107,12 @@ const ADMIN_NOTE_TEMPLATES = [
   'ርክክብ ተዘጋጅቷል',
 ];
 
-const SAMPLE_LISTINGS: (ListingDoc & { sample: true })[] = [
-  {
-    id: 'sample-house-sale-1',
-    uid: `${SAMPLE_UID_PREFIX}seller-house`,
-    sellerName: 'ታምራት ቦጋለ',
-    type: 'sell',
-    category: 'house_sale',
-    title: 'ባለ 3 መኝታ ዘመናዊ ቪላ ቤት',
-    price: 8500000,
-    area: 'ቦኩሌ ቀበሌ',
-    desc: 'ሙሉ ግቢ፣ ካርታ ያለው፣ ለመኖሪያ እና ለኢንቨስትመንት ምቹ የሆነ ዘመናዊ ቤት።',
-    phone: '+251 91 200 1101',
-    photo: houseSaleImg,
-    status: 'approved',
-    created: 1700000008000,
-    sample: true,
-  },
-  {
-    id: 'sample-car-sale-1',
-    uid: `${SAMPLE_UID_PREFIX}seller-car`,
-    sellerName: 'ዳንኤል ገብሬ',
-    type: 'sell',
-    category: 'car_sale',
-    title: 'ቶዮታ RAV4 (በጥሩ ሁኔታ)',
-    price: 4900000,
-    area: 'መሀል ከተማ',
-    desc: 'ንጹህ የቤት መኪና፣ ያለምንም አደጋ፣ ሰርቪስ የተደረገ፣ ለሽያጭ ዝግጁ።',
-    phone: '+251 91 200 1102',
-    photo: carSaleImg,
-    status: 'approved',
-    created: 1700000007000,
-    sample: true,
-  },
-  {
-    id: 'sample-house-rent-1',
-    uid: `${SAMPLE_UID_PREFIX}seller-rent`,
-    sellerName: 'ሀብታሙ ዳንኤል',
-    type: 'sell',
-    category: 'house_rent',
-    title: 'ባለ 2 መኝታ ዘመናዊ አፓርታማ',
-    price: 14000,
-    area: 'ዳላ ቀበሌ',
-    desc: 'ውሃና መብራት ያለው፣ ሰፊ ሳሎንና በረንዳ ያለው፣ ለመግባት ዝግጁ የሆነ ቤት።',
-    phone: '+251 91 200 1103',
-    photo: houseRentImg,
-    status: 'approved',
-    created: 1700000006000,
-    sample: true,
-  },
-  {
-    id: 'sample-used-sofa-1',
-    uid: `${SAMPLE_UID_PREFIX}seller-sofa`,
-    sellerName: 'ትዕግስት ታደሰ',
-    type: 'sell',
-    category: 'used_goods',
-    title: 'ያገለገለ የእንጨት ሶፋና ጠረጴዛ',
-    price: 32000,
-    area: 'አራዳ ሰፈር',
-    desc: 'ለአጭር ጊዜ ያገለገለ፣ ምንም ስብራት የሌለው ንጹህ የሳሎን ሶፋ ስብስብ።',
-    phone: '+251 91 200 1104',
-    photo: usedGoodsImg,
-    status: 'approved',
-    created: 1700000005000,
-    sample: true,
-  },
-  {
-    id: 'sample-used-elec-1',
-    uid: `${SAMPLE_UID_PREFIX}seller-elec`,
-    sellerName: 'ሳሙኤል አሰፋ',
-    type: 'sell',
-    category: 'used_goods',
-    title: 'ያገለገለ ላፕቶፕና ስልክ',
-    price: 28500,
-    area: 'ሆስፒታል ሰፈር',
-    desc: 'በጥሩ ሁኔታ የሚሰሩ፣ ለትምህርትና ለሥራ ተስማሚ ያገለገሉ ኤሌክትሮኒክሶች።',
-    phone: '+251 91 200 1105',
-    photo: usedElectronicsImg,
-    status: 'approved',
-    created: 1700000004000,
-    sample: true,
-  },
-  {
-    id: 'sample-buy-rent-1',
-    uid: `${SAMPLE_UID_PREFIX}buyer-rent`,
-    sellerName: 'ብርሃኔ ገብሬ',
-    type: 'buy',
-    category: 'house_rent',
-    title: 'ግቢ ያለው የኪራይ ቤት እፈልጋለሁ',
-    price: 10000,
-    area: 'መሀል ከተማ',
-    desc: 'ለቤተሰብ የሚሆን ንጹህ ባለ 1 ወይም 2 መኝታ የግቢ ቤት በወር እስከ 10,000 ብር።',
-    phone: '+251 91 200 1106',
-    photo: rentCottageImg,
-    status: 'approved',
-    created: 1700000003000,
-    sample: true,
-  },
-  {
-    id: 'sample-buy-car-1',
-    uid: `${SAMPLE_UID_PREFIX}buyer-car`,
-    sellerName: 'ዮሐንስ ተስፋዬ',
-    type: 'buy',
-    category: 'car_sale',
-    title: 'ንጹህ ያገለገለ መኪና እገዛለሁ',
-    price: 3500000,
-    area: 'ቦኩሌ ቀበሌ',
-    desc: 'ለግል አገልግሎት የሚሆን ንጹህ ቶዮታ ኮሮላ ወይም ቪትዝ መግዛት እፈልጋለሁ።',
-    phone: '+251 91 200 1107',
-    photo: carSaleImg,
-    status: 'approved',
-    created: 1700000002000,
-    sample: true,
-  },
-  {
-    id: 'sample-buy-used-1',
-    uid: `${SAMPLE_UID_PREFIX}buyer-used`,
-    sellerName: 'ሰላም ተክሌ',
-    type: 'buy',
-    category: 'used_goods',
-    title: 'ያገለገሉ የቤት ዕቃዎች እገዛለሁ',
-    price: 25000,
-    area: 'አራዳ ሰፈር',
-    desc: 'በጥሩ ሁኔታ ላይ ያለ ፍሪጅ፣ ሶፋ ወይም የወጥ ቤት ዕቃ የሚሸጥ ካለ ያናግረኝ።',
-    phone: '+251 91 200 1108',
-    photo: usedGoodsImg,
-    status: 'approved',
-    created: 1700000001000,
-    sample: true,
-  },
-];
-
 type MarketTab = 'sell' | 'buy' | 'deals' | 'mine' | 'admin';
 type AdminView = 'deals' | 'listings' | 'videos';
-type AdminDealFilter = 'all' | 'new' | 'active' | 'completed' | 'unpaid';
-
-type DisplayListing = ListingDoc & { sample?: boolean };
-type DisplayOrder = OrderDoc & { sample?: boolean };
+type AdminDealFilter = 'open' | 'new' | 'active' | 'unpaid';
 
 interface DealDraft {
-  item: DisplayListing;
+  item: ListingDoc;
   qty: string | number;
   address: string;
   phone: string;
@@ -262,18 +123,6 @@ interface MarketProps {
   onChat: (uid: string) => void;
   onBack?: () => void;
   videos?: FeedPost[];
-  adminOpenSignal?: number;
-}
-
-function loadSampleDeals(): DisplayOrder[] {
-  try {
-    const raw = localStorage.getItem(SAMPLE_DEALS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
 }
 
 export default function Market({
@@ -281,20 +130,18 @@ export default function Market({
   onChat,
   onBack,
   videos = [],
-  adminOpenSignal = 0,
 }: MarketProps) {
   const [tab, setTab] = useState<MarketTab>('sell');
   const [adminView, setAdminView] = useState<AdminView>('deals');
-  const [adminDealFilter, setAdminDealFilter] = useState<AdminDealFilter>('all');
+  const [adminDealFilter, setAdminDealFilter] = useState<AdminDealFilter>('open');
   const [adminListingFilter, setAdminListingFilter] = useState<'pending' | 'approved'>('pending');
-  const [adminQuery, setAdminQuery] = useState('');
+  const [selectedAdminId, setSelectedAdminId] = useState('');
   const [copiedKey, setCopiedKey] = useState('');
   const [catFilter, setCatFilter] = useState<'all' | MarketCategory>('all');
   const [items, setItems] = useState<ListingDoc[]>([]);
   const [deals, setDeals] = useState<OrderDoc[]>([]);
-  const [sampleDeals, setSampleDeals] = useState<DisplayOrder[]>(loadSampleDeals);
-  const [admin, setAdmin] = useState(() => cloud.isMarketAdmin(me));
-  const [ordersDenied, setOrdersDenied] = useState(false);
+  const [dbAdmin, setDbAdmin] = useState(false);
+  const admin = dbAdmin || cloud.isMarketAdmin(me);
   const [form, setForm] = useState<NewListingInput | null>(null);
   const [deal, setDeal] = useState<DealDraft | null>(null);
   const [activeVideo, setActiveVideo] = useState<FeedPost | null>(null);
@@ -303,8 +150,6 @@ export default function Market({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-
-  const myUid = me?.uid || 'guest-preview';
 
   const copyText = (key: string, value: string) => {
     if (!value) return;
@@ -322,40 +167,35 @@ export default function Market({
 
   useEffect(() => {
     try {
-      localStorage.setItem(SAMPLE_DEALS_KEY, JSON.stringify(sampleDeals));
+      localStorage.removeItem('vidvibe-aw-sample-deals-v1');
+      localStorage.removeItem('vidvibe-aw-sample-deals-v2');
     } catch {
       // ignore storage errors
     }
-  }, [sampleDeals]);
+  }, []);
 
   useEffect(() => {
     if (!me) {
-      setAdmin(false);
+      setDbAdmin(false);
       return;
     }
-    const ownerMatch = cloud.isMarketAdmin(me);
-    setAdmin(ownerMatch);
+    if (cloud.isMarketAdmin(me)) {
+      setDbAdmin(false);
+      return;
+    }
     let active = true;
     cloud.isAdmin(me.uid).then(
       (ok) => {
-        if (active) setAdmin(ownerMatch || ok);
+        if (active) setDbAdmin(ok);
       },
-      () => {}
+      () => {
+        if (active) setDbAdmin(false);
+      }
     );
     return () => {
       active = false;
     };
   }, [me]);
-
-  useEffect(() => {
-    if (adminOpenSignal > 0 && admin) {
-      setForm(null);
-      setDeal(null);
-      setError('');
-      setTab('admin');
-      setAdminView('deals');
-    }
-  }, [adminOpenSignal, admin]);
 
   useEffect(() => {
     let active = true;
@@ -378,7 +218,6 @@ export default function Market({
 
   useEffect(() => {
     setDeals([]);
-    setOrdersDenied(false);
     if (!me) return;
     let active = true;
     let fallbackUnsub: (() => void) | null = null;
@@ -387,13 +226,11 @@ export default function Market({
       admin,
       (next) => {
         if (!active) return;
-        setOrdersDenied(false);
         setDeals(next);
       },
       (err) => {
         const code = (err as { code?: string })?.code;
         if (admin && code === 'permission-denied' && active) {
-          setOrdersDenied(true);
           fallbackUnsub?.();
           fallbackUnsub = cloud.watchOrders(me.uid, false, setDeals, fail);
           return;
@@ -474,79 +311,26 @@ export default function Market({
       return;
     }
 
-    const saveLocalSampleOrder = () => {
-      const meName = me?.displayName || 'እንግዳ ተጠቃሚ';
-      const isBuyReq = deal.item.type === 'buy';
-      const buyer = isBuyReq ? deal.item.uid : myUid;
-      const seller = isBuyReq ? myUid : deal.item.uid;
-      const total = deal.item.price * qty;
-      const cleanPhone = deal.phone.trim();
-      const posterPhone = (deal.item.phone || '').trim();
-      const previewOrder: DisplayOrder = {
-        id: `sample-order-${Date.now()}`,
-        listingId: deal.item.id,
-        title: deal.item.title,
-        qty,
-        total,
-        fee: Math.round(total * RATE * 100) / 100,
-        feePaid: false,
-        address: deal.address.trim(),
-        phone: cleanPhone,
-        buyerPhone: isBuyReq ? posterPhone : cleanPhone,
-        sellerPhone: isBuyReq ? cleanPhone : posterPhone,
-        sellerArea: isBuyReq ? deal.address.trim() : deal.item.area || '',
-        buyer,
-        seller,
-        buyerName: isBuyReq ? deal.item.sellerName : meName,
-        sellerName: isBuyReq ? meName : deal.item.sellerName,
-        members: [buyer, seller],
-        createdBy: myUid,
-        status: 'new',
-        dealCode: makeDealCode(),
-        adminNote: '',
-        contactsReleased: false,
-        created: Date.now(),
-        sample: true,
-      };
-      setSampleDeals((prev) => [previewOrder, ...prev]);
-      setDeal(null);
-      setError('');
-      setNotice('ትዕዛዝዎ በ «ግብይቶች» ውስጥ ተመዝግቧል።');
-      setTab('deals');
-    };
-
     if (!me) {
-      if (deal.item.sample) {
-        saveLocalSampleOrder();
-        return;
-      }
       cloud.login();
       return;
     }
 
     run(async () => {
-      try {
-        await cloud.placeOrder(deal.item, qty, deal.address.trim(), deal.phone.trim(), RATE);
-        setDeal(null);
-        setTab('deals');
-        setNotice('ትዕዛዝዎ ተልኳል።');
-      } catch (err) {
-        if (deal.item.sample) {
-          saveLocalSampleOrder();
-          return;
-        }
-        throw err;
-      }
+      await cloud.placeOrder(deal.item, qty, deal.address.trim(), deal.phone.trim(), RATE);
+      setDeal(null);
+      setTab('deals');
+      setNotice('ትዕዛዝዎ ተልኳል።');
     });
   };
 
   const updateAnyOrder = (
-    o: DisplayOrder,
+    o: OrderDoc,
     patch: Partial<
       Pick<OrderDoc, 'status' | 'feePaid' | 'adminNote' | 'contactsReleased' | 'facilitatedBy'>
     >
   ) => {
-    const viewerUid = o.sample ? myUid : me?.uid || '';
+    const viewerUid = me?.uid || '';
     const isBuyer = !!viewerUid && o.buyer === viewerUid;
     const isParty = isBuyer || (!!viewerUid && o.seller === viewerUid);
 
@@ -560,20 +344,10 @@ export default function Market({
       }
     }
 
-    if (o.sample) {
-      setSampleDeals((prev) =>
-        prev.map((x) => (x.id === o.id ? { ...x, ...patch } : x))
-      );
-      return;
-    }
     run(() => cloud.updateOrder(o.id, patch));
   };
 
-  const removeSampleDeal = (id: string) => {
-    setSampleDeals((prev) => prev.filter((x) => x.id !== id));
-  };
-
-  const matches = (i: DisplayListing) => {
+  const matches = (i: ListingDoc) => {
     const catOk = catFilter === 'all' || (i.category || 'used_goods') === catFilter;
     if (!catOk) return false;
     const term = q.trim().toLowerCase();
@@ -584,18 +358,15 @@ export default function Market({
       .includes(term);
   };
 
-  const combinedApproved: DisplayListing[] = [
-    ...items.filter((i) => i.status === 'approved'),
-    ...SAMPLE_LISTINGS,
-  ];
+  const approvedListings: ListingDoc[] = items.filter((i) => i.status === 'approved');
 
-  const listingById = new Map<string, DisplayListing>();
-  for (const l of [...items, ...SAMPLE_LISTINGS]) listingById.set(l.id, l);
+  const listingById = new Map<string, ListingDoc>();
+  for (const l of items) listingById.set(l.id, l);
 
   const pendingListings = items.filter((i) => i.status !== 'approved');
-  const approvedRealListings = items.filter((i) => i.status === 'approved');
+  const approvedRealListings = approvedListings;
 
-  const resolveOrderPhones = (o: DisplayOrder) => {
+  const resolveOrderPhones = (o: OrderDoc) => {
     const linked = listingById.get(o.listingId);
     const linkedPhone = (linked?.phone || '').trim();
     const isBuyReq = linked?.type === 'buy';
@@ -657,70 +428,76 @@ export default function Market({
     </div>
   );
 
-  const shown: DisplayListing[] =
+  const shown: ListingDoc[] =
     tab === 'mine'
       ? items.filter((i) => i.uid === me?.uid)
       : tab === 'admin'
       ? []
-      : combinedApproved.filter((i) => i.type === tab && matches(i));
+      : approvedListings.filter((i) => i.type === tab && matches(i));
 
-  const allDeals: DisplayOrder[] = [...deals, ...sampleDeals].sort((a, b) => b.created - a.created);
-  const myDeals = allDeals.filter((o) =>
-    o.sample ? o.createdBy === myUid || o.members.includes(myUid) : !!me && o.members.includes(me.uid)
-  );
+  const allDeals: OrderDoc[] = [...deals].sort((a, b) => b.created - a.created);
+  const myDeals = allDeals.filter((o) => !!me && o.members.includes(me.uid));
   const done = allDeals.filter((o) => o.status === 'completed');
   const newDealsCount = allDeals.filter((o) => o.status === 'new').length;
   const activeDealsCount = allDeals.filter(
     (o) => o.status === 'accepted' || o.status === 'delivered'
   ).length;
-  const adminBadgeCount = newDealsCount + pendingListings.length;
+  const unpaidDoneDeals = done.filter((o) => !o.feePaid);
+  const openDeals = allDeals.filter((o) => o.status !== 'completed' && o.status !== 'cancelled');
+  const adminBadgeCount = openDeals.length + pendingListings.length;
 
   const tabs: [MarketTab, string][] = [
     ['sell', 'ግዛ'],
     ['buy', 'ሽጥ'],
     ['deals', 'ግብይቶች'],
     ['mine', 'የኔ'],
-    ...(admin
-      ? ([['admin', adminBadgeCount > 0 ? `አስተዳደር (${adminBadgeCount})` : 'አስተዳደር']] as [
-          MarketTab,
-          string,
-        ][])
-      : []),
   ];
 
-  const adminQ = adminQuery.trim().toLowerCase();
   const filteredAdminDeals = allDeals.filter((o) => {
-    const statusOk =
-      adminDealFilter === 'all' ||
-      (adminDealFilter === 'new' && o.status === 'new') ||
-      (adminDealFilter === 'active' && (o.status === 'accepted' || o.status === 'delivered')) ||
-      (adminDealFilter === 'completed' && o.status === 'completed') ||
-      (adminDealFilter === 'unpaid' && o.status === 'completed' && !o.feePaid);
-    if (!statusOk) return false;
-    if (!adminQ) return true;
-    const phones = resolveOrderPhones(o);
-    const code = o.dealCode || makeDealCode(o.id);
-    return `${code} ${o.title} ${o.buyerName} ${o.sellerName} ${o.phone} ${phones.buyerPhone} ${phones.sellerPhone} ${o.address}`
-      .toLowerCase()
-      .includes(adminQ);
+    if (adminDealFilter === 'open') return o.status !== 'completed' && o.status !== 'cancelled';
+    if (adminDealFilter === 'new') return o.status === 'new';
+    if (adminDealFilter === 'active') return o.status === 'accepted' || o.status === 'delivered';
+    if (adminDealFilter === 'unpaid') return o.status === 'completed' && !o.feePaid;
+    return false;
   });
 
-  const filteredAdminListings = (
-    adminListingFilter === 'pending' ? pendingListings : approvedRealListings
-  ).filter((i) => {
-    if (!adminQ) return true;
-    return `${i.title} ${i.sellerName} ${i.area} ${i.phone || ''} ${i.desc}`
-      .toLowerCase()
-      .includes(adminQ);
-  });
+  const filteredAdminListings =
+    adminListingFilter === 'pending' ? pendingListings : approvedRealListings;
 
-  const filteredAdminVideos = videos.filter((v) => {
-    if (!adminQ) return true;
-    return `${v.creator} ${v.caption} ${v.phone || ''}`.toLowerCase().includes(adminQ);
-  });
+  const filteredAdminVideos = videos;
 
-  const dealCard = (o: DisplayOrder) => {
-    const viewerUid = o.sample ? myUid : me?.uid || '';
+  const activeAdminList =
+    adminView === 'deals'
+      ? filteredAdminDeals
+      : adminView === 'listings'
+      ? filteredAdminListings
+      : filteredAdminVideos;
+
+  const currentAdminIdx = Math.max(
+    0,
+    activeAdminList.findIndex((item) => item.id === selectedAdminId)
+  );
+  const selectedDeal =
+    adminView === 'deals' && filteredAdminDeals.length
+      ? filteredAdminDeals[currentAdminIdx] || filteredAdminDeals[0]
+      : null;
+  const selectedListing =
+    adminView === 'listings' && filteredAdminListings.length
+      ? filteredAdminListings[currentAdminIdx] || filteredAdminListings[0]
+      : null;
+  const selectedVideo =
+    adminView === 'videos' && filteredAdminVideos.length
+      ? filteredAdminVideos[currentAdminIdx] || filteredAdminVideos[0]
+      : null;
+
+  const stepAdmin = (delta: number) => {
+    if (!activeAdminList.length) return;
+    const nextIdx = (currentAdminIdx + delta + activeAdminList.length) % activeAdminList.length;
+    setSelectedAdminId(activeAdminList[nextIdx].id);
+  };
+
+  const dealCard = (o: OrderDoc) => {
+    const viewerUid = me?.uid || '';
     const selling = !!viewerUid && o.seller === viewerUid;
     const party = !!viewerUid && (selling || o.buyer === viewerUid);
     const canSeeContacts = admin || !!o.contactsReleased;
@@ -756,7 +533,6 @@ export default function Market({
           <div className="min-w-0 space-y-0.5">
             <p className="text-[11px] font-semibold text-[#3b5b50] tabular-nums">
               የግብይት ኮድ፦ {code}
-              {o.sample ? ' · ምሳሌ' : ''}
             </p>
             <p className="font-bold text-[#102a22] leading-snug">
               <span className="tabular-nums">{o.qty}</span> ×{' '}
@@ -873,7 +649,7 @@ export default function Market({
                   `${o.id}-buyer`,
                   resolvedPhones.buyerPhone,
                   o.buyer,
-                  !o.sample && o.buyer !== me?.uid,
+                  o.buyer !== me?.uid,
                   'green'
                 )}
               </div>
@@ -891,7 +667,7 @@ export default function Market({
                   `${o.id}-seller`,
                   resolvedPhones.sellerPhone,
                   o.seller,
-                  !o.sample && o.seller !== me?.uid,
+                  o.seller !== me?.uid,
                   'red'
                 )}
               </div>
@@ -1002,16 +778,7 @@ export default function Market({
                 ሰርዝ
               </button>
             )}
-            {o.sample && (
-              <button
-                type="button"
-                onClick={() => removeSampleDeal(o.id)}
-                className="text-xs text-[#4c6b60] underline underline-offset-2 px-1 py-1"
-              >
-                አጽዳ
-              </button>
-            )}
-            {admin && !o.sample && o.status === 'completed' && (
+            {admin && o.status === 'completed' && (
               <button
                 type="button"
                 onClick={() => updateAnyOrder(o, { feePaid: !o.feePaid })}
@@ -1091,64 +858,109 @@ export default function Market({
               </h2>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                if (!me) {
-                  cloud.login();
-                  return;
-                }
-                setForm(
-                  form
-                    ? null
-                    : {
-                        type: 'sell',
-                        category: 'house_sale',
-                        title: '',
-                        price: '',
-                        area: '',
-                        desc: '',
-                        phone: '',
-                        file: null,
-                      }
-                );
-                setError('');
-                setNotice('');
-              }}
-              className={`${goldBtn} shrink-0 min-h-[40px] flex items-center gap-1.5`}
-            >
-              {form ? <X size={16} /> : <Plus size={16} />}
-              <span>{form ? 'ዝጋ' : 'ለጥፍ'}</span>
-            </button>
-          </div>
-
-          <div className="relative pt-4 flex items-center justify-between gap-2 text-xs text-[#e6f3ed]">
-            <p className="text-[#f5e5b6] font-medium truncate">
-              ቤት · መኪና · ያገለገሉ ዕቃዎች · የቤት ኪራይ
-            </p>
-            {admin && (
+            <div className="flex flex-col items-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => {
-                  setForm(null);
-                  setTab('admin');
-                  setAdminView('deals');
-                  setDeal(null);
+                  if (!me) {
+                    cloud.login();
+                    return;
+                  }
+                  setForm(
+                    form
+                      ? null
+                      : {
+                          type: 'sell',
+                          category: 'house_sale',
+                          title: '',
+                          price: '',
+                          area: '',
+                          desc: '',
+                          phone: '',
+                          file: null,
+                        }
+                  );
                   setError('');
+                  setNotice('');
                 }}
-                className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#d4af67] text-[#0e261f] text-[11px] font-extrabold shadow-md hover:bg-[#e0be78] transition"
+                className={`${goldBtn} shrink-0 min-h-[40px] flex items-center gap-1.5`}
               >
-                <ShieldCheck size={14} />
-                <span>አስተዳደር</span>
-                {adminBadgeCount > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-full bg-[#0e261f] text-[#f5e5b6] text-[10px] font-extrabold leading-none tabular-nums">
-                    {adminBadgeCount}
-                  </span>
-                )}
+                {form ? <X size={16} /> : <Plus size={16} />}
+                <span>{form ? 'ዝጋ' : 'ለጥፍ'}</span>
               </button>
-            )}
+              {admin ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForm(null);
+                    setDeal(null);
+                    setError('');
+                    if (tab === 'admin') {
+                      setTab('sell');
+                    } else {
+                      setTab('admin');
+                      setAdminView('deals');
+                      setAdminDealFilter('open');
+                      setSelectedAdminId('');
+                    }
+                  }}
+                  className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0e261f]/90 border border-[#d4af67] text-[#f5e5b6] text-[11px] font-extrabold shadow-md hover:bg-[#13362c] transition"
+                >
+                  {tab === 'admin' ? (
+                    <>
+                      <ArrowLeft size={14} className="text-[#d4af67]" />
+                      <span>ገበያ</span>
+                    </>
+                  ) : (
+                    <>
+                      <ShieldCheck size={14} className="text-[#d4af67]" />
+                      <span>አስተዳደር</span>
+                      {adminBadgeCount > 0 && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-[#d4af67] text-[#0e261f] text-[10px] font-extrabold leading-none tabular-nums">
+                          {adminBadgeCount}
+                        </span>
+                      )}
+                    </>
+                  )}
+                </button>
+              ) : !me ? (
+                <button
+                  type="button"
+                  onClick={() => cloud.login()}
+                  className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-white text-[#102a22] text-[11px] font-extrabold shadow-md hover:bg-[#faf8f5] transition"
+                >
+                  <LogIn size={13} />
+                  <span>Sign in with Google</span>
+                </button>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="relative pt-4 text-xs text-[#e6f3ed]">
+            <p className="text-[#f5e5b6] font-medium truncate">
+              ቤት · መኪና · ያገለገሉ ዕቃዎች · የቤት ኪራይ
+            </p>
           </div>
         </div>
+
+        {!me && (
+          <div className="aw-glass rounded-2xl p-3 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-extrabold text-[#102a22]">ወደ መለያዎ ይግቡ</p>
+              <p className="text-[11px] text-[#3c5a50] truncate">
+                ለመለጠፍና ግብይቶችዎን ለማስተዳደር በGoogle ይግቡ
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => cloud.login()}
+              className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#0d4f3d]/20 text-[#102a22] text-xs font-extrabold shadow-sm hover:bg-[#faf8f5] transition"
+            >
+              <LogIn size={14} />
+              <span>Sign in with Google</span>
+            </button>
+          </div>
+        )}
 
         {error && (
           <div
@@ -1255,29 +1067,31 @@ export default function Market({
           </div>
         ) : (
           <>
-            {/* Frosted Glass Segmented Navigation Tabs */}
-            <div className="aw-glass-subtle rounded-2xl p-1 flex gap-1 overflow-x-auto no-scrollbar">
-              {tabs.map(([k, label]) => {
-                const active = tab === k;
-                const activeCls = k === 'buy' ? 'aw-btn-buy' : 'aw-btn-sell';
-                return (
-                  <button
-                    key={k}
-                    type="button"
-                    onClick={() => {
-                      setTab(k);
-                      setDeal(null);
-                      setError('');
-                    }}
-                    className={`flex-1 min-w-fit shrink-0 min-h-[40px] py-2 px-2.5 rounded-xl text-[11px] font-bold whitespace-nowrap transition ${
-                      active ? activeCls : 'text-[#1b3d33] hover:bg-white/40'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
+            {/* Frosted Glass Segmented Navigation Tabs (hidden in Admin focus mode) */}
+            {tab !== 'admin' && (
+              <div className="aw-glass-subtle rounded-2xl p-1 flex gap-1 overflow-x-auto no-scrollbar">
+                {tabs.map(([k, label]) => {
+                  const active = tab === k;
+                  const activeCls = k === 'buy' ? 'aw-btn-buy' : 'aw-btn-sell';
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => {
+                        setTab(k);
+                        setDeal(null);
+                        setError('');
+                      }}
+                      className={`flex-1 min-w-fit shrink-0 min-h-[40px] py-2 px-2.5 rounded-xl text-[11px] font-bold whitespace-nowrap transition ${
+                        active ? activeCls : 'text-[#1b3d33] hover:bg-white/40'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             {tab === 'deals' ? (
               <div className="space-y-3">
@@ -1295,309 +1109,281 @@ export default function Market({
               <div className="space-y-3">
                 {tab === 'admin' && (
                   <div className="space-y-3">
-                    <div className={glassCard}>
+                    <div className={`${glassCard} space-y-2.5`}>
                       <div className="flex items-center justify-between gap-2">
-                        <p className="font-bold text-[#102a22] flex items-center gap-1.5">
+                        <p className="font-bold text-sm text-[#102a22] flex items-center gap-1.5">
                           <ShieldCheck size={15} className="text-[#0d4f3d]" />
-                          <span>የአስተዳደር መቆጣጠሪያና መገናኛ</span>
+                          <span>አስተዳደር</span>
                         </p>
-                        <span className="text-[11px] font-semibold text-[#3b5b50] tabular-nums">
-                          {done.length} ተጠናቀቁ
-                        </span>
+                        <p className="text-[11px] font-semibold text-[#3b5b50] tabular-nums">
+                          አዲስ {newDealsCount} · በሂደት {activeDealsCount} · የሚጸድቁ {pendingListings.length}
+                        </p>
                       </div>
-                      <div className="grid grid-cols-3 gap-2 pt-1 text-center">
-                        <div className="rounded-xl bg-white/60 py-2 px-1">
-                          <p className="text-base font-extrabold text-[#983228] tabular-nums">
-                            {newDealsCount}
-                          </p>
-                          <p className="text-[10px] text-[#456359]">አዲስ ትዕዛዝ</p>
-                        </div>
-                        <div className="rounded-xl bg-white/60 py-2 px-1">
-                          <p className="text-base font-extrabold text-[#0d4f3d] tabular-nums">
-                            {activeDealsCount}
-                          </p>
-                          <p className="text-[10px] text-[#456359]">በሂደት ላይ</p>
-                        </div>
-                        <div className="rounded-xl bg-white/60 py-2 px-1">
-                          <p className="text-base font-extrabold text-[#8a6420] tabular-nums">
-                            {pendingListings.length}
-                          </p>
-                          <p className="text-[10px] text-[#456359]">የሚጸድቁ</p>
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2 pt-1 text-center border-t aw-divider">
-                        <div className="pt-1.5">
-                          <p className="text-sm font-extrabold text-[#983228] tabular-nums">
-                            {sum(done.filter((o) => !o.feePaid))} ብር
-                          </p>
-                          <p className="text-[10px] text-[#456359]">ያልተከፈለ ኮሚሽን</p>
-                        </div>
-                        <div className="pt-1.5">
-                          <p className="text-sm font-extrabold text-[#0d4f3d] tabular-nums">
-                            {sum(done.filter((o) => o.feePaid))} ብር
-                          </p>
-                          <p className="text-[10px] text-[#456359]">የተሰበሰበ ኮሚሽን</p>
-                        </div>
-                      </div>
-                    </div>
 
-                    <div className="aw-glass-subtle rounded-2xl p-1 flex gap-1">
-                      {(
-                        [
-                          ['deals', `ግብይቶች (${allDeals.length})`],
-                          ['listings', `ልጥፎች (${pendingListings.length})`],
-                          ['videos', `ቪዲዮዎች (${videos.length})`],
-                        ] as [AdminView, string][]
-                      ).map(([viewKey, label]) => (
-                        <button
-                          key={viewKey}
-                          type="button"
-                          onClick={() => setAdminView(viewKey)}
-                          className={`flex-1 min-h-[36px] py-1.5 px-1 rounded-xl text-[11px] font-bold whitespace-nowrap transition ${
-                            adminView === viewKey
-                              ? 'aw-btn-sell'
-                              : 'text-[#1b3d33] hover:bg-white/40'
-                          }`}
+                      <div className="aw-glass-subtle rounded-xl p-1 flex gap-1">
+                        {(
+                          [
+                            ['deals', `ግብይቶች (${openDeals.length})`],
+                            ['listings', `ልጥፎች (${pendingListings.length})`],
+                            ['videos', `ቪዲዮዎች (${videos.length})`],
+                          ] as [AdminView, string][]
+                        ).map(([viewKey, label]) => (
+                          <button
+                            key={viewKey}
+                            type="button"
+                            onClick={() => {
+                              setAdminView(viewKey);
+                              setSelectedAdminId('');
+                            }}
+                            className={`flex-1 min-h-[38px] py-1.5 px-1 rounded-lg text-[11px] font-bold whitespace-nowrap transition ${
+                              adminView === viewKey
+                                ? 'aw-btn-sell'
+                                : 'text-[#1b3d33] hover:bg-white/40'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {adminView === 'deals' && (
+                        <select
+                          aria-label="የግብይት ማጣሪያ"
+                          value={adminDealFilter}
+                          onChange={(e) => {
+                            setAdminDealFilter(e.target.value as AdminDealFilter);
+                            setSelectedAdminId('');
+                          }}
+                          className={`${field} text-xs py-2 min-h-[40px]`}
                         >
-                          {label}
-                        </button>
+                          <option value="open">ንቁ ስራዎች ({openDeals.length})</option>
+                          <option value="new">አዲስ ትዕዛዝ ({newDealsCount})</option>
+                          <option value="active">እየተሳለጠ ({activeDealsCount})</option>
+                          <option value="unpaid">
+                            ያልተከፈለ ኮሚሽን ({unpaidDoneDeals.length})
+                          </option>
+                        </select>
+                      )}
+
+                      {adminView === 'listings' && (
+                        <select
+                          aria-label="የልጥፍ ማጣሪያ"
+                          value={adminListingFilter}
+                          onChange={(e) => {
+                            setAdminListingFilter(e.target.value as 'pending' | 'approved');
+                            setSelectedAdminId('');
+                          }}
+                          className={`${field} text-xs py-2 min-h-[40px]`}
+                        >
+                          <option value="pending">የሚጸድቁ ({pendingListings.length})</option>
+                          <option value="approved">የጸደቁ ({approvedRealListings.length})</option>
+                        </select>
+                      )}
+
+                      {activeAdminList.length > 0 && (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            aria-label="ቀዳሚ ስራ"
+                            onClick={() => stepAdmin(-1)}
+                            disabled={activeAdminList.length <= 1}
+                            className="shrink-0 w-9 h-10 rounded-xl aw-glass-subtle flex items-center justify-center text-[#0d4f3d] disabled:opacity-40"
+                          >
+                            <ChevronLeft size={18} />
+                          </button>
+                          <select
+                            aria-label="ስራ ይምረጡ"
+                            value={
+                              selectedDeal?.id ||
+                              selectedListing?.id ||
+                              selectedVideo?.id ||
+                              ''
+                            }
+                            onChange={(e) => setSelectedAdminId(e.target.value)}
+                            className={`${field} flex-1 min-w-0 text-xs py-2 min-h-[40px]`}
+                          >
+                            {adminView === 'deals' &&
+                              filteredAdminDeals.map((o, idx) => {
+                                const code = o.dealCode || makeDealCode(o.id);
+                                return (
+                                  <option key={o.id} value={o.id}>
+                                    {idx + 1}/{filteredAdminDeals.length} · {code} — {o.title} ({STATUS[o.status]})
+                                  </option>
+                                );
+                              })}
+                            {adminView === 'listings' &&
+                              filteredAdminListings.map((i, idx) => (
+                                <option key={i.id} value={i.id}>
+                                  {idx + 1}/{filteredAdminListings.length} · {i.title} ({formatBirr(i.price)} ብር)
+                                </option>
+                              ))}
+                            {adminView === 'videos' &&
+                              filteredAdminVideos.map((v, idx) => (
+                                <option key={v.id} value={v.id}>
+                                  {idx + 1}/{filteredAdminVideos.length} · {v.creator}
+                                  {v.caption ? ` — ${v.caption.slice(0, 32)}` : ''}
+                                </option>
+                              ))}
+                          </select>
+                          <button
+                            type="button"
+                            aria-label="ቀጣይ ስራ"
+                            onClick={() => stepAdmin(1)}
+                            disabled={activeAdminList.length <= 1}
+                            className="shrink-0 w-9 h-10 rounded-xl aw-glass-subtle flex items-center justify-center text-[#0d4f3d] disabled:opacity-40"
+                          >
+                            <ChevronRight size={18} />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {adminView === 'deals' &&
+                      (selectedDeal ? (
+                        dealCard(selectedDeal)
+                      ) : (
+                        <div className="aw-glass rounded-2xl p-6 text-center text-xs text-[#3b5b50]">
+                          ምንም የሚጠበቅ ግብይት የለም።
+                        </div>
                       ))}
-                    </div>
 
-                    <div className="relative">
-                      <Search
-                        size={16}
-                        className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#3a594f] pointer-events-none"
-                      />
-                      <input
-                        aria-label="በአስተዳደር ፈልግ"
-                        placeholder="ኮድ (AW-XXXX)፣ ስም፣ ስልክ ወይም ዕቃ ይፈልጉ"
-                        value={adminQuery}
-                        onChange={(e) => setAdminQuery(e.target.value)}
-                        className="aw-input w-full rounded-xl pl-10 pr-3.5 py-2 text-xs min-h-[40px]"
-                      />
-                    </div>
-
-                    {adminView === 'deals' && (
-                      <div className="space-y-3">
-                        {ordersDenied && me && (
-                          <div className="rounded-2xl bg-[#fbf2f0] border border-[#983228]/30 p-3 space-y-1.5 text-xs text-[#6f1f17]">
-                            <p className="font-bold">
-                              የሁሉንም ተጠቃሚዎች ግብይት ለማየት በFirebase ኮንሶል ውስጥ የእርስዎን UID በ <code>admins</code> ውስጥ ይጨምሩ፦
-                            </p>
-                            <div className="flex items-center justify-between gap-2 bg-white/80 rounded-lg px-2.5 py-1.5">
-                              <span className="font-mono text-[11px] truncate select-all">
-                                {me.uid}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => copyText('admin-uid', me.uid)}
-                                className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#983228] text-white text-[10px] font-bold"
-                              >
-                                {copiedKey === 'admin-uid' ? <Check size={10} /> : <Copy size={10} />}
-                                <span>{copiedKey === 'admin-uid' ? 'ተቀድቷል' : 'ቅዳ'}</span>
-                              </button>
+                    {adminView === 'listings' &&
+                      (selectedListing ? (
+                        <article key={selectedListing.id} className={glassCard}>
+                          <div className="flex gap-3 items-start">
+                            {selectedListing.photo ? (
+                              <img
+                                src={selectedListing.photo}
+                                alt={selectedListing.title}
+                                loading="lazy"
+                                decoding="async"
+                                referrerPolicy="no-referrer"
+                                className="w-16 h-16 rounded-xl object-cover shrink-0 border border-white/80"
+                              />
+                            ) : (
+                              <div className="w-16 h-16 rounded-xl shrink-0 flex items-center justify-center bg-gradient-to-br from-[#d9ede5] to-[#b8d8cb] text-[#0d4f3d]">
+                                <Store size={20} />
+                              </div>
+                            )}
+                            <div className="flex-1 min-w-0 space-y-0.5">
+                              <p className="text-[11px] text-[#3b5b50]">
+                                {selectedListing.category
+                                  ? `${CATEGORY_LABEL[selectedListing.category]} · `
+                                  : ''}
+                                {selectedListing.type === 'sell' ? 'ሻጭ/አከራይ' : 'ገዢ/ተከራይ'} ·{' '}
+                                {selectedListing.area}
+                              </p>
+                              <h3 className="font-bold text-sm text-[#102a22] break-words">
+                                {selectedListing.title}
+                              </h3>
+                              <p className="text-sm font-extrabold text-[#0d4f3d] tabular-nums">
+                                {formatBirr(selectedListing.price)} ብር
+                              </p>
                             </div>
                           </div>
-                        )}
-                        <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                          {(
-                            [
-                              ['all', 'ሁሉም'],
-                              ['new', 'አዲስ'],
-                              ['active', 'እየተሳለጠ'],
-                              ['completed', 'ተጠናቋል'],
-                              ['unpaid', 'ያልተከፈለ'],
-                            ] as [AdminDealFilter, string][]
-                          ).map(([key, label]) => (
-                            <button
-                              key={key}
-                              type="button"
-                              onClick={() => setAdminDealFilter(key)}
-                              className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition ${
-                                adminDealFilter === key
-                                  ? 'aw-btn-sell'
-                                  : 'aw-glass-subtle text-[#15362c]'
-                              }`}
-                            >
-                              {label}
-                            </button>
-                          ))}
-                        </div>
-                        {filteredAdminDeals.map(dealCard)}
-                        {!filteredAdminDeals.length && (
-                          <div className="aw-glass rounded-2xl p-6 text-center text-xs text-[#3b5b50]">
-                            በዚህ ማጣሪያ ግብይት የለም።
+                          {selectedListing.desc && (
+                            <p className="text-xs text-[#28463c] break-words">
+                              {selectedListing.desc}
+                            </p>
+                          )}
+                          <div className="rounded-xl bg-white/75 border border-[#0d4f3d]/20 p-2.5 space-y-1">
+                            <p className="text-[11px] font-bold text-[#0d4f3d]">
+                              የአስተዳደር መገናኛ፦ {selectedListing.sellerName}
+                            </p>
+                            <p className="text-xs text-[#28463c] tabular-nums select-all">
+                              {selectedListing.phone || 'ስልክ አልተመዘገበም'} · {selectedListing.area}
+                            </p>
+                            {renderContactActions(
+                              `adm-list-${selectedListing.id}`,
+                              selectedListing.phone || '',
+                              selectedListing.uid,
+                              selectedListing.uid !== me?.uid,
+                              'green'
+                            )}
                           </div>
-                        )}
-                      </div>
-                    )}
-
-                    {adminView === 'listings' && (
-                      <div className="space-y-3">
-                        <div className="flex gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setAdminListingFilter('pending')}
-                            className={`px-3 py-1.5 rounded-xl text-xs font-bold ${
-                              adminListingFilter === 'pending'
-                                ? 'aw-btn-sell'
-                                : 'aw-glass-subtle text-[#15362c]'
-                            }`}
-                          >
-                            የሚጸድቁ ({pendingListings.length})
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setAdminListingFilter('approved')}
-                            className={`px-3 py-1.5 rounded-xl text-xs font-bold ${
-                              adminListingFilter === 'approved'
-                                ? 'aw-btn-sell'
-                                : 'aw-glass-subtle text-[#15362c]'
-                            }`}
-                          >
-                            የጸደቁ ({approvedRealListings.length})
-                          </button>
+                          <div className="flex items-center gap-3 pt-1">
+                            {selectedListing.status !== 'approved' && (
+                              <button
+                                type="button"
+                                onClick={() => run(() => cloud.approveListing(selectedListing.id))}
+                                className={goldBtn}
+                              >
+                                አጽድቅ
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => run(() => cloud.removeListing(selectedListing.id))}
+                              className="text-xs font-semibold text-[#983228] underline underline-offset-2"
+                            >
+                              አጥፋ
+                            </button>
+                          </div>
+                        </article>
+                      ) : (
+                        <div className="aw-glass rounded-2xl p-6 text-center text-xs text-[#3b5b50]">
+                          ምንም የሚጠበቅ ልጥፍ የለም።
                         </div>
+                      ))}
 
-                        {filteredAdminListings.map((i) => (
-                          <article key={i.id} className={glassCard}>
-                            <div className="flex gap-3 items-start">
-                              {i.photo ? (
+                    {adminView === 'videos' &&
+                      (selectedVideo ? (
+                        <article key={selectedVideo.id} className={glassCard}>
+                          <div className="flex gap-3 items-start">
+                            <button
+                              type="button"
+                              onClick={() => setActiveVideo(selectedVideo)}
+                              className="relative w-16 h-20 rounded-xl overflow-hidden shrink-0 bg-black border border-white/70"
+                            >
+                              {selectedVideo.kind === 'image' ? (
                                 <img
-                                  src={i.photo}
-                                  alt={i.title}
+                                  src={selectedVideo.src}
+                                  alt={selectedVideo.caption || selectedVideo.creator}
                                   loading="lazy"
                                   decoding="async"
                                   referrerPolicy="no-referrer"
-                                  className="w-16 h-16 rounded-xl object-cover shrink-0 border border-white/80"
+                                  className="w-full h-full object-cover"
                                 />
                               ) : (
-                                <div className="w-16 h-16 rounded-xl shrink-0 flex items-center justify-center bg-gradient-to-br from-[#d9ede5] to-[#b8d8cb] text-[#0d4f3d]">
-                                  <Store size={20} />
-                                </div>
+                                <video
+                                  src={selectedVideo.src}
+                                  muted
+                                  playsInline
+                                  preload="none"
+                                  className="w-full h-full object-cover"
+                                />
                               )}
-                              <div className="flex-1 min-w-0 space-y-0.5">
-                                <p className="text-[11px] text-[#3b5b50]">
-                                  {i.category ? `${CATEGORY_LABEL[i.category]} · ` : ''}
-                                  {i.type === 'sell' ? 'ሻጭ/አከራይ' : 'ገዢ/ተከራይ'} · {i.area}
-                                </p>
-                                <h3 className="font-bold text-sm text-[#102a22] break-words">
-                                  {i.title}
-                                </h3>
-                                <p className="text-sm font-extrabold text-[#0d4f3d] tabular-nums">
-                                  {formatBirr(i.price)} ብር
-                                </p>
-                              </div>
-                            </div>
-                            {i.desc && (
-                              <p className="text-xs text-[#28463c] break-words">{i.desc}</p>
-                            )}
-                            <div className="rounded-xl bg-white/75 border border-[#0d4f3d]/20 p-2.5 space-y-1">
-                              <p className="text-[11px] font-bold text-[#0d4f3d]">
-                                የአስተዳደር መገናኛ፦ {i.sellerName}
+                              <span className="absolute inset-0 bg-black/25 flex items-center justify-center text-white">
+                                <Play size={14} fill="white" />
+                              </span>
+                            </button>
+                            <div className="flex-1 min-w-0 space-y-1">
+                              <p className="text-xs font-bold text-[#102a22] truncate">
+                                {selectedVideo.creator}
                               </p>
-                              <p className="text-xs text-[#28463c] tabular-nums select-all">
-                                {i.phone || 'ስልክ አልተመዘገበም'} · {i.area}
+                              {selectedVideo.caption && (
+                                <p className="text-xs text-[#28463c] line-clamp-3 break-words">
+                                  {selectedVideo.caption}
+                                </p>
+                              )}
+                              <p className="text-xs font-semibold text-[#0d4f3d] tabular-nums select-all">
+                                {selectedVideo.phone || 'ስልክ አልተመዘገበም'}
                               </p>
                               {renderContactActions(
-                                `adm-list-${i.id}`,
-                                i.phone || '',
-                                i.uid,
-                                i.uid !== me?.uid,
+                                `adm-vid-${selectedVideo.id}`,
+                                selectedVideo.phone || '',
+                                selectedVideo.uid,
+                                !!selectedVideo.uid && selectedVideo.uid !== me?.uid,
                                 'green'
                               )}
                             </div>
-                            <div className="flex items-center gap-3 pt-1">
-                              {i.status !== 'approved' && (
-                                <button
-                                  type="button"
-                                  onClick={() => run(() => cloud.approveListing(i.id))}
-                                  className={goldBtn}
-                                >
-                                  አጽድቅ
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => run(() => cloud.removeListing(i.id))}
-                                className="text-xs font-semibold text-[#983228] underline underline-offset-2"
-                              >
-                                አጥፋ
-                              </button>
-                            </div>
-                          </article>
-                        ))}
-                        {!filteredAdminListings.length && (
-                          <div className="aw-glass rounded-2xl p-6 text-center text-xs text-[#3b5b50]">
-                            ምንም ልጥፍ የለም።
                           </div>
-                        )}
-                      </div>
-                    )}
-
-                    {adminView === 'videos' && (
-                      <div className="space-y-3">
-                        {filteredAdminVideos.map((v) => (
-                          <article key={v.id} className={glassCard}>
-                            <div className="flex gap-3 items-start">
-                              <button
-                                type="button"
-                                onClick={() => setActiveVideo(v)}
-                                className="relative w-16 h-20 rounded-xl overflow-hidden shrink-0 bg-black border border-white/70"
-                              >
-                                {v.kind === 'image' ? (
-                                  <img
-                                    src={v.src}
-                                    alt={v.caption || v.creator}
-                                    loading="lazy"
-                                    decoding="async"
-                                    referrerPolicy="no-referrer"
-                                    className="w-full h-full object-cover"
-                                  />
-                                ) : (
-                                  <video
-                                    src={v.src}
-                                    muted
-                                    playsInline
-                                    preload="none"
-                                    className="w-full h-full object-cover"
-                                  />
-                                )}
-                                <span className="absolute inset-0 bg-black/25 flex items-center justify-center text-white">
-                                  <Play size={14} fill="white" />
-                                </span>
-                              </button>
-                              <div className="flex-1 min-w-0 space-y-1">
-                                <p className="text-xs font-bold text-[#102a22] truncate">
-                                  {v.creator}
-                                </p>
-                                {v.caption && (
-                                  <p className="text-xs text-[#28463c] line-clamp-2 break-words">
-                                    {v.caption}
-                                  </p>
-                                )}
-                                <p className="text-xs font-semibold text-[#0d4f3d] tabular-nums select-all">
-                                  {v.phone || 'ስልክ አልተመዘገበም'}
-                                </p>
-                                {renderContactActions(
-                                  `adm-vid-${v.id}`,
-                                  v.phone || '',
-                                  v.uid,
-                                  !!v.uid && v.uid !== me?.uid,
-                                  'green'
-                                )}
-                              </div>
-                            </div>
-                          </article>
-                        ))}
-                        {!filteredAdminVideos.length && (
-                          <div className="aw-glass rounded-2xl p-6 text-center text-xs text-[#3b5b50]">
-                            የገበያ ቪዲዮ የለም።
-                          </div>
-                        )}
-                      </div>
-                    )}
+                        </article>
+                      ) : (
+                        <div className="aw-glass rounded-2xl p-6 text-center text-xs text-[#3b5b50]">
+                          የገበያ ቪዲዮ የለም።
+                        </div>
+                      ))}
                   </div>
                 )}
 
@@ -1734,7 +1520,6 @@ export default function Market({
                           <p className="text-xs text-[#3b5b50] truncate">
                             {catText ? `${catText} · ` : ''}
                             {i.area}
-                            {i.sample ? ' · ምሳሌ' : ''}
                           </p>
                           <h3 className="font-bold text-[#102a22] text-sm leading-snug break-words">
                             {admin ? i.title : maskContactText(i.title)}
@@ -1751,7 +1536,7 @@ export default function Market({
                           <button
                             type="button"
                             onClick={() => {
-                              if (i.sample || me) {
+                              if (me) {
                                 setDeal({ item: i, qty: 1, address: '', phone: '' });
                                 setError('');
                                 return;
@@ -1785,7 +1570,7 @@ export default function Market({
                             `list-${i.id}`,
                             i.phone || '',
                             i.uid,
-                            !i.sample && i.uid !== me?.uid,
+                            i.uid !== me?.uid,
                             'green'
                           )}
                         </div>
@@ -1809,7 +1594,7 @@ export default function Market({
                         </p>
                       )}
 
-                      {!i.sample && (tab === 'admin' || i.uid === me?.uid || admin) && (
+                      {(tab === 'admin' || i.uid === me?.uid || admin) && (
                         <div className="flex items-center gap-3 pt-1">
                           {tab === 'admin' && (
                             <button
@@ -1843,7 +1628,6 @@ export default function Market({
                                 : i.type === 'sell'
                                 ? 'የግዢ ትዕዛዝ'
                                 : 'የመሸጥ ጥያቄ'}
-                              {i.sample ? ' · የምሳሌ ሙከራ' : ''}
                             </p>
                             <button
                               type="button"

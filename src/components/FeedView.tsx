@@ -544,7 +544,6 @@ interface FeedProps {
   setMode: (mode: 'following' | 'foryou' | 'shop') => void;
   introActive?: boolean;
   loading?: boolean;
-  adminOpenSignal?: number;
 }
 
 export function FeedView({
@@ -561,7 +560,6 @@ export function FeedView({
   setMode,
   introActive = false,
   loading = false,
-  adminOpenSignal = 0,
 }: FeedProps) {
   const box = useRef<HTMLDivElement | null>(null);
   const prevModeRef = useRef(mode);
@@ -772,7 +770,6 @@ export function FeedView({
             onChat={onChat}
             onBack={() => setMode('foryou')}
             videos={videos.filter((v) => v.cat === 'Market')}
-            adminOpenSignal={adminOpenSignal}
           />
         </div>
       )}

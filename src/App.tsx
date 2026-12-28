@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Home, Inbox, PlusSquare, Search, ShieldCheck, User, Users } from 'lucide-react';
+import { Home, Inbox, LogIn, PlusSquare, Search, User, Users } from 'lucide-react';
 import * as cloud from './cloud';
 import { FeedView } from './components/FeedView';
 import { Chat, Friends, InboxView, Profile, UserPage } from './components/SocialViews';
@@ -119,8 +119,6 @@ export default function App() {
     cloud.dismissLiveInvite(roomId);
   };
   const [me, setMe] = useState<cloud.User | null>(null);
-  const [isDbAdmin, setIsDbAdmin] = useState(false);
-  const [adminOpenSignal, setAdminOpenSignal] = useState(0);
   const [posts, setPosts] = useState<PostDoc[]>(() => cloud.loadCachedPosts());
   const [postsReady, setPostsReady] = useState<boolean>(() => cloud.loadCachedPosts().length > 0);
   const [people, setPeople] = useState<PersonProfile[]>([]);
@@ -137,24 +135,6 @@ export default function App() {
       }),
     []
   );
-  useEffect(() => {
-    if (!me) {
-      setIsDbAdmin(false);
-      return;
-    }
-    let active = true;
-    cloud.isAdmin(me.uid).then(
-      (ok) => {
-        if (active) setIsDbAdmin(ok);
-      },
-      () => {
-        if (active) setIsDbAdmin(false);
-      }
-    );
-    return () => {
-      active = false;
-    };
-  }, [me]);
   useEffect(
     () =>
       cloud.watchPosts((next) => {
@@ -234,22 +214,6 @@ export default function App() {
       )
       .finally(() => setSending(null));
   };
-
-  const isAdmin = cloud.isMarketAdmin(me) || isDbAdmin;
-  const openAdmin = useCallback(() => {
-    setView(null);
-    setChat(null);
-    setQuery(null);
-    setTab('home');
-    setFeedMode('shop');
-    setAdminOpenSignal((n) => n + 1);
-  }, []);
-
-  useEffect(() => {
-    if (tab !== 'home' || feedMode !== 'shop') {
-      setAdminOpenSignal(0);
-    }
-  }, [tab, feedMode]);
 
   const inSubView = Boolean(me && (chat || view));
   const onHomeFeed = tab === 'home' && !inSubView;
@@ -331,14 +295,14 @@ export default function App() {
             )}
 
             <div className={`flex items-center gap-1.5 shrink-0 ${onHomeFeed ? '' : 'ml-auto'}`}>
-              {!onHomeFeed && isAdmin && (
+              {!onHomeFeed && !me && (
                 <button
                   type="button"
-                  onClick={openAdmin}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#d4af67] text-[#0e261f] text-[11px] font-extrabold shadow-sm whitespace-nowrap shrink-0 hover:bg-[#e0be78] transition"
+                  onClick={() => cloud.login()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white text-[#1d1b22] border border-[#d9d3c7] text-[11px] font-bold shadow-sm whitespace-nowrap shrink-0 hover:bg-[#faf8f5] transition"
                 >
-                  <ShieldCheck size={13} />
-                  <span>አስተዳደር</span>
+                  <LogIn size={13} />
+                  <span>Sign in</span>
                 </button>
               )}
               <button
@@ -373,15 +337,15 @@ export default function App() {
             </div>
           </div>
 
-          {onHomeFeed && feedMode !== 'shop' && isAdmin && (
+          {onHomeFeed && feedMode !== 'shop' && !me && (
             <div className="flex justify-end px-2.5 pb-1.5 pointer-events-none">
               <button
                 type="button"
-                onClick={openAdmin}
-                className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#d4af67] text-[#0e261f] text-[11px] font-extrabold shadow-lg border border-[#f5e5b6]/70 hover:bg-[#e0be78] transition"
+                onClick={() => cloud.login()}
+                className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/95 text-[#1d1b22] text-[11px] font-extrabold shadow-lg border border-[#d9d3c7] hover:bg-white transition"
               >
-                <ShieldCheck size={13} />
-                <span>አስተዳደር</span>
+                <LogIn size={13} />
+                <span>Sign in with Google</span>
               </button>
             </div>
           )}
@@ -480,7 +444,6 @@ export default function App() {
                   setMode={setFeedMode}
                   introActive={!splashDone}
                   loading={!postsReady}
-                  adminOpenSignal={adminOpenSignal}
                 />
               )}
               {tab === 'inbox' && (
@@ -547,7 +510,6 @@ export default function App() {
                   videos={feed}
                   name={name}
                   toast={toast}
-                  onOpenAdmin={isAdmin ? openAdmin : undefined}
                 />
               )}
             </>
