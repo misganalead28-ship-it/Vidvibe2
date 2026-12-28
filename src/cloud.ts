@@ -118,12 +118,80 @@ export const watchUser = (cb: (user: User | null) => void) =>
     cb(user);
   });
 
-export const watchPosts = (cb: (posts: PostDoc[]) => void) =>
-  onSnapshot(
-    query(collection(db, 'posts'), orderBy('created', 'desc'), limit(200)),
-    (snap) => cb(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PostDoc, 'id'>) }))),
-    reportError
-  );
+const POSTS_CACHE_KEY = 'vidvibe-posts-cache-v1';
+
+export function loadCachedPosts(): PostDoc[] {
+  try {
+    const raw = localStorage.getItem(POSTS_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as PostDoc[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCachedPosts(posts: PostDoc[]) {
+  try {
+    localStorage.setItem(POSTS_CACHE_KEY, JSON.stringify(posts.slice(0, 60)));
+  } catch {
+    // ignore quota/private mode errors
+  }
+}
+
+export const watchPosts = (cb: (posts: PostDoc[]) => void) => {
+  let stopped = false;
+  let attempt = 0;
+  let timer: number | null = null;
+  let unsub: (() => void) | null = null;
+
+  const clearTimer = () => {
+    if (timer !== null) {
+      window.clearTimeout(timer);
+      timer = null;
+    }
+  };
+
+  const subscribe = () => {
+    if (stopped) return;
+    clearTimer();
+    unsub?.();
+    unsub = onSnapshot(
+      query(collection(db, 'posts'), orderBy('created', 'desc'), limit(200)),
+      (snap) => {
+        attempt = 0;
+        const list = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<PostDoc, 'id'>),
+        }));
+        saveCachedPosts(list);
+        cb(list);
+      },
+      (err) => {
+        if (stopped) return;
+        const code = (err as { code?: string })?.code || '';
+        console.warn('VidVibe: watchPosts transient error, retrying…', code || err);
+        const delay = Math.min(15000, 2000 * Math.pow(2, attempt++));
+        timer = window.setTimeout(subscribe, delay);
+      }
+    );
+  };
+
+  const onOnline = () => {
+    attempt = 0;
+    subscribe();
+  };
+
+  subscribe();
+  window.addEventListener('online', onOnline);
+
+  return () => {
+    stopped = true;
+    clearTimer();
+    window.removeEventListener('online', onOnline);
+    unsub?.();
+  };
+};
 
 export const watchPeople = (cb: (people: PersonProfile[]) => void) =>
   onSnapshot(

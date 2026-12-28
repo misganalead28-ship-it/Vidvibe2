@@ -119,7 +119,8 @@ export default function App() {
     cloud.dismissLiveInvite(roomId);
   };
   const [me, setMe] = useState<cloud.User | null>(null);
-  const [posts, setPosts] = useState<PostDoc[]>([]);
+  const [posts, setPosts] = useState<PostDoc[]>(() => cloud.loadCachedPosts());
+  const [postsReady, setPostsReady] = useState<boolean>(() => cloud.loadCachedPosts().length > 0);
   const [people, setPeople] = useState<PersonProfile[]>([]);
 
   useEffect(() => {
@@ -134,7 +135,14 @@ export default function App() {
       }),
     []
   );
-  useEffect(() => cloud.watchPosts(setPosts), []);
+  useEffect(
+    () =>
+      cloud.watchPosts((next) => {
+        setPosts(next);
+        setPostsReady(true);
+      }),
+    []
+  );
   useEffect(() => {
     if (!me) {
       setLiveRooms([]);
@@ -410,6 +418,7 @@ export default function App() {
                   mode={feedMode}
                   setMode={setFeedMode}
                   introActive={!splashDone}
+                  loading={!postsReady}
                 />
               )}
               {tab === 'inbox' && (

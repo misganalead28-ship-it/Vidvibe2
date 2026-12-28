@@ -1,11 +1,22 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Bookmark, Heart, MessageCircle, Play, Send, Share2, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Bookmark, Heart, Loader2, MessageCircle, Play, RefreshCw, Send, Share2, X } from 'lucide-react';
 import { trackUrl } from '../music';
 import * as cloud from '../cloud';
 import type { FeedPost } from '../types';
 import { TextLayer } from './TextLayer';
 import Market from './Market';
 import { maskContactText } from '../contactMask';
+
+function getVideoPoster(src: string): string | undefined {
+  if (!src) return undefined;
+  if (src.includes('res.cloudinary.com') && src.includes('/video/upload/')) {
+    const withTransform = src.includes('/video/upload/f_mp4,vc_h264,q_auto/')
+      ? src.replace('/video/upload/f_mp4,vc_h264,q_auto/', '/video/upload/so_0,f_jpg,q_auto,w_720/')
+      : src.replace('/video/upload/', '/video/upload/so_0,f_jpg,q_auto,w_720/');
+    return withTransform.replace(/\.(mp4|mov|webm|m4v)(\?.*)?$/i, '.jpg$2');
+  }
+  return undefined;
+}
 
 interface ActionProps {
   label: string;
@@ -29,6 +40,7 @@ function Action({ label, onClick, children, text }: ActionProps) {
 
 interface SlideProps {
   slotKey: string;
+  isCurrent: boolean;
   near: boolean;
   onProfile: (uid: string) => void;
   onTag: (tag: string) => void;
@@ -46,6 +58,7 @@ interface SlideProps {
 
 function Slide({
   slotKey,
+  isCurrent,
   near,
   onProfile,
   onTag,
@@ -63,22 +76,69 @@ function Slide({
   const ref = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const timerRef = useRef<number | null>(null);
+  const retryTimerRef = useRef<number | null>(null);
+  const autoRetriesRef = useRef(0);
   const silentRef = useRef(false);
+  const userPausedRef = useRef(false);
 
   const [paused, setPaused] = useState(false);
+  const [loading, setLoading] = useState(v.kind !== 'image');
   const [failed, setFailed] = useState(false);
   const [progress, setProgress] = useState(0);
   const [burst, setBurst] = useState(false);
 
+  const poster = useMemo(() => (v.kind === 'image' ? undefined : getVideoPoster(v.src)), [v.kind, v.src]);
+
+  useEffect(() => {
+    setFailed(false);
+    setLoading(v.kind !== 'image');
+    autoRetriesRef.current = 0;
+  }, [v.src, v.kind]);
+
   useEffect(() => {
     return () => {
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      if (retryTimerRef.current !== null) window.clearTimeout(retryTimerRef.current);
     };
   }, []);
+
+  const attemptPlay = (el: HTMLVideoElement) => {
+    el.muted = silentRef.current ? true : !!v.mute;
+    const p = el.play();
+    if (!p || typeof p.catch !== 'function') return;
+    p.catch((err: unknown) => {
+      const name = (err as { name?: string })?.name;
+      if (name === 'AbortError') return;
+      if (!el.muted) {
+        silentRef.current = true;
+        el.muted = true;
+        el.play().catch((err2: unknown) => {
+          const n2 = (err2 as { name?: string })?.name;
+          if (n2 !== 'AbortError') setPaused(true);
+        });
+      } else {
+        setPaused(true);
+      }
+    });
+  };
+
+  const retryMedia = () => {
+    const el = ref.current;
+    setFailed(false);
+    setLoading(true);
+    setPaused(false);
+    userPausedRef.current = false;
+    if (el) {
+      el.load();
+      if (active) attemptPlay(el);
+    }
+  };
 
   const tap = () => {
     if (silentRef.current) {
       silentRef.current = false;
+      const el = ref.current;
+      if (el) el.muted = !!v.mute;
       return;
     }
     if (timerRef.current !== null) {
@@ -90,13 +150,22 @@ function Slide({
     } else {
       timerRef.current = window.setTimeout(() => {
         timerRef.current = null;
-        if (v.kind !== 'image') setPaused((x) => !x);
+        if (v.kind !== 'image') {
+          setPaused((x) => {
+            const next = !x;
+            userPausedRef.current = next;
+            return next;
+          });
+        }
       }, 260);
     }
   };
 
   useEffect(() => {
-    if (!active) setPaused(false);
+    if (!active) {
+      setPaused(false);
+      userPausedRef.current = false;
+    }
   }, [active]);
 
   useEffect(() => {
@@ -108,25 +177,31 @@ function Slide({
       return;
     }
     if (el) {
-      el.muted = !!v.mute;
-      el.play().catch(() => {
-        silentRef.current = true;
-        el.muted = true;
-        el.play().catch(() => setPaused(true));
-      });
+      if (el.readyState < 2) setLoading(true);
+      attemptPlay(el);
     }
     song?.play().catch(() => {});
-    const unmute = (e: PointerEvent) => {
-      if (el) el.muted = !!v.mute;
-      song?.play().catch(() => {});
-      if (e.target !== el) silentRef.current = false;
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && active && !userPausedRef.current && ref.current) {
+        attemptPlay(ref.current);
+      }
     };
+    const unmute = (e: PointerEvent) => {
+      if (!active) return;
+      if (el && e.target !== el) {
+        silentRef.current = false;
+        el.muted = !!v.mute;
+      }
+      song?.play().catch(() => {});
+    };
+    document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('pointerdown', unmute);
     return () => {
+      document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('pointerdown', unmute);
       song?.pause();
     };
-  }, [active, paused, v.mute]);
+  }, [active, paused, v.mute, v.src]);
 
   return (
     <section
@@ -138,8 +213,17 @@ function Slide({
         <img
           src={v.src}
           alt={v.caption || v.creator}
+          loading={near ? 'eager' : 'lazy'}
+          decoding="async"
           onClick={tap}
-          onError={() => setFailed(true)}
+          onLoad={() => {
+            setLoading(false);
+            setFailed(false);
+          }}
+          onError={() => {
+            setLoading(false);
+            setFailed(true);
+          }}
           className="w-full h-full object-contain"
           style={{ filter: v.filter || 'none' }}
         />
@@ -147,16 +231,57 @@ function Slide({
         <video
           ref={ref}
           src={v.src}
+          poster={poster}
           loop
           playsInline
-          preload={near ? 'metadata' : 'none'}
-          onError={() => setFailed(true)}
-          onClick={tap}
+          preload={isCurrent ? 'auto' : near ? 'metadata' : 'none'}
+          onLoadStart={() => {
+            if (isCurrent) setLoading(true);
+          }}
+          onWaiting={() => {
+            if (active) setLoading(true);
+          }}
+          onStalled={() => {
+            if (active) setLoading(true);
+          }}
           onLoadedMetadata={(e) => {
             const el = e.currentTarget;
             el.playbackRate = v.speed || 1;
-            el.currentTime = v.start || 0;
+            if (v.start) el.currentTime = v.start;
           }}
+          onLoadedData={() => {
+            setLoading(false);
+            setFailed(false);
+          }}
+          onCanPlay={(e) => {
+            setLoading(false);
+            setFailed(false);
+            if (active && !userPausedRef.current && e.currentTarget.paused) {
+              attemptPlay(e.currentTarget);
+            }
+          }}
+          onPlaying={() => {
+            setLoading(false);
+            setFailed(false);
+            setPaused(false);
+          }}
+          onError={() => {
+            if (autoRetriesRef.current < 1) {
+              autoRetriesRef.current += 1;
+              if (retryTimerRef.current !== null) window.clearTimeout(retryTimerRef.current);
+              retryTimerRef.current = window.setTimeout(() => {
+                const el = ref.current;
+                if (el) {
+                  el.load();
+                  if (active && !userPausedRef.current) attemptPlay(el);
+                }
+              }, 1400);
+              return;
+            }
+            setLoading(false);
+            setFailed(true);
+          }}
+          onClick={tap}
           onPlay={(e) => {
             e.currentTarget.playbackRate = v.speed || 1;
           }}
@@ -177,13 +302,29 @@ function Slide({
 
       {v.music && <audio ref={audioRef} src={trackUrl(v.music)} loop preload="none" />}
 
-      {failed && (
-        <div className="absolute inset-0 flex items-center justify-center bg-slate-950/95 p-10 text-center text-white text-sm">
-          This media can’t play. Check your connection or try an MP4 file.
+      {loading && !failed && active && v.kind !== 'image' && (
+        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+          <span className="p-3 rounded-full bg-black/45 backdrop-blur-sm text-amber-400">
+            <Loader2 size={28} className="animate-spin" />
+          </span>
         </div>
       )}
 
-      {paused && !failed && (
+      {failed && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-950/90 p-8 text-center text-white text-sm">
+          <p className="text-white/90">ቪዲዮው አልተከፈተም። ግንኙነትዎን ያረጋግጡ።</p>
+          <button
+            type="button"
+            onClick={retryMedia}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-amber-500 text-slate-900 text-xs font-bold"
+          >
+            <RefreshCw size={14} />
+            <span>እንደገና ሞክር</span>
+          </button>
+        </div>
+      )}
+
+      {paused && !failed && !loading && (
         <Play
           size={64}
           className="absolute top-1/2 left-1/2 -mt-8 -ml-8 pointer-events-none opacity-80 text-white"
@@ -324,6 +465,7 @@ interface FeedProps {
   mode: 'following' | 'foryou' | 'shop';
   setMode: (mode: 'following' | 'foryou' | 'shop') => void;
   introActive?: boolean;
+  loading?: boolean;
 }
 
 export function FeedView({
@@ -339,6 +481,7 @@ export function FeedView({
   mode,
   setMode,
   introActive = false,
+  loading = false,
 }: FeedProps) {
   const box = useRef<HTMLDivElement | null>(null);
   const [activeSlot, setActiveSlot] = useState<string | null>(null);
@@ -360,9 +503,27 @@ export function FeedView({
     setRanked([...videos].sort((a, b) => score(b) - score(a)).map((v) => v.id));
   }, [allIds, social.me?.uid]);
 
-  const list = ranked
-    .map((id) => videos.find((v) => v.id === id))
-    .filter((v): v is FeedPost => !!v && (mode !== 'following' || (!!v.uid && social.follows.includes(v.uid))));
+  const orderedVideos = useMemo(() => {
+    if (!videos.length) return [];
+    const byId = new Map(videos.map((v) => [v.id, v]));
+    const seen = new Set<string>();
+    const out: FeedPost[] = [];
+    for (const id of ranked) {
+      const item = byId.get(id);
+      if (item && !seen.has(id)) {
+        seen.add(id);
+        out.push(item);
+      }
+    }
+    for (const v of videos) {
+      if (!seen.has(v.id)) out.push(v);
+    }
+    return out;
+  }, [videos, ranked]);
+
+  const list = orderedVideos.filter(
+    (v) => mode !== 'following' || (!!v.uid && social.follows.includes(v.uid))
+  );
 
   const open = videos.find((v) => v.id === openId);
   const ids = list.map((v) => v.id).join();
@@ -379,16 +540,21 @@ export function FeedView({
     }
   }
 
+  const effectiveActiveSlot =
+    activeSlot && displayList.some((x) => x.slotKey === activeSlot)
+      ? activeSlot
+      : displayList[0]?.slotKey || null;
+
   useEffect(() => {
     const container = box.current;
-    if (container) container.scrollTop = 0;
+    if (container && mode !== 'shop') container.scrollTop = 0;
     setCycles(initialCycles);
     setActiveSlot(list.length ? `${list[0].id}__0__0` : null);
   }, [ids, mode]);
 
   useEffect(() => {
     const container = box.current;
-    if (!container || !displayList.length) return;
+    if (!container || !displayList.length || mode === 'shop') return;
     const io = new IntersectionObserver(
       (entries) =>
         entries.forEach((e) => {
@@ -397,7 +563,7 @@ export function FeedView({
             if (slot) setActiveSlot(slot);
           }
         }),
-      { root: container, threshold: 0.6 }
+      { root: container, threshold: 0.55 }
     );
     container.querySelectorAll('section[data-slot]').forEach((s) => io.observe(s));
     return () => io.disconnect();
@@ -405,7 +571,7 @@ export function FeedView({
 
   const activeSlotIdx = Math.max(
     0,
-    displayList.findIndex((x) => x.slotKey === activeSlot)
+    displayList.findIndex((x) => x.slotKey === effectiveActiveSlot)
   );
 
   useEffect(() => {
@@ -456,7 +622,8 @@ export function FeedView({
               if (social.me) cloud.setFollow(v.uid, !social.follows.includes(v.uid));
               else cloud.login();
             }}
-            active={!introActive && slotKey === activeSlot}
+            isCurrent={slotKey === effectiveActiveSlot}
+            active={!introActive && slotKey === effectiveActiveSlot}
             onTag={setQuery}
             onProfile={onProfile}
             near={Math.abs(idx - activeSlotIdx) <= 1}
@@ -476,11 +643,20 @@ export function FeedView({
           />
         ))}
         {mode !== 'shop' && !list.length && (
-          <p className="pt-32 px-6 text-center text-slate-400">
-            {mode === 'following'
-              ? 'Follow people to see their posts here.'
-              : 'No videos here yet. Upload the first one!'}
-          </p>
+          <div className="pt-36 px-6 flex flex-col items-center gap-3 text-center text-slate-300">
+            {loading ? (
+              <>
+                <Loader2 size={28} className="animate-spin text-amber-400" />
+                <p className="text-sm">ቪዲዮዎች በመጫን ላይ...</p>
+              </>
+            ) : (
+              <p className="text-sm text-slate-400">
+                {mode === 'following'
+                  ? 'Follow people to see their posts here.'
+                  : 'No videos here yet. Upload the first one!'}
+              </p>
+            )}
+          </div>
         )}
       </div>
 
