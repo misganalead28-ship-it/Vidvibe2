@@ -262,6 +262,7 @@ interface MarketProps {
   onChat: (uid: string) => void;
   onBack?: () => void;
   videos?: FeedPost[];
+  adminOpenSignal?: number;
 }
 
 function loadSampleDeals(): DisplayOrder[] {
@@ -275,7 +276,13 @@ function loadSampleDeals(): DisplayOrder[] {
   }
 }
 
-export default function Market({ me, onChat, onBack, videos = [] }: MarketProps) {
+export default function Market({
+  me,
+  onChat,
+  onBack,
+  videos = [],
+  adminOpenSignal = 0,
+}: MarketProps) {
   const [tab, setTab] = useState<MarketTab>('sell');
   const [adminView, setAdminView] = useState<AdminView>('deals');
   const [adminDealFilter, setAdminDealFilter] = useState<AdminDealFilter>('all');
@@ -286,7 +293,7 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
   const [items, setItems] = useState<ListingDoc[]>([]);
   const [deals, setDeals] = useState<OrderDoc[]>([]);
   const [sampleDeals, setSampleDeals] = useState<DisplayOrder[]>(loadSampleDeals);
-  const [admin, setAdmin] = useState(false);
+  const [admin, setAdmin] = useState(() => cloud.isMarketAdmin(me));
   const [ordersDenied, setOrdersDenied] = useState(false);
   const [form, setForm] = useState<NewListingInput | null>(null);
   const [deal, setDeal] = useState<DealDraft | null>(null);
@@ -339,6 +346,16 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
       active = false;
     };
   }, [me]);
+
+  useEffect(() => {
+    if (adminOpenSignal > 0 && admin) {
+      setForm(null);
+      setDeal(null);
+      setError('');
+      setTab('admin');
+      setAdminView('deals');
+    }
+  }, [adminOpenSignal, admin]);
 
   useEffect(() => {
     let active = true;
@@ -1119,12 +1136,12 @@ export default function Market({ me, onChat, onBack, videos = [] }: MarketProps)
                   setDeal(null);
                   setError('');
                 }}
-                className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/15 border border-[#f5e5b6]/50 text-[#f5e5b6] text-[11px] font-bold hover:bg-white/25 transition"
+                className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#d4af67] text-[#0e261f] text-[11px] font-extrabold shadow-md hover:bg-[#e0be78] transition"
               >
-                <ShieldCheck size={13} />
+                <ShieldCheck size={14} />
                 <span>አስተዳደር</span>
                 {adminBadgeCount > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-full bg-[#d4af67] text-[#0e261f] text-[10px] font-extrabold leading-none tabular-nums">
+                  <span className="px-1.5 py-0.5 rounded-full bg-[#0e261f] text-[#f5e5b6] text-[10px] font-extrabold leading-none tabular-nums">
                     {adminBadgeCount}
                   </span>
                 )}

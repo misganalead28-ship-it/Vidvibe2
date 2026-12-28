@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { Pencil, Send } from 'lucide-react';
+import { Pencil, Send, ShieldCheck } from 'lucide-react';
 import * as cloud from '../cloud';
 import type { FeedPost, LiveRoomDoc, MessageDoc, PersonProfile, PostDoc } from '../types';
 
@@ -346,9 +346,10 @@ interface ProfileProps {
   videos: FeedPost[];
   name: string;
   toast: (msg: string) => void;
+  onOpenAdmin?: () => void;
 }
 
-export function Profile({ social, videos, name, toast }: ProfileProps) {
+export function Profile({ social, videos, name, toast, onOpenAdmin }: ProfileProps) {
   const mine = videos.filter((v) => v.mine);
   const [editing, setEditing] = useState(false);
 
@@ -413,12 +414,24 @@ export function Profile({ social, videos, name, toast }: ProfileProps) {
           {social.profile.link}
         </a>
       )}
-      <button
-        onClick={social.me ? cloud.logout : cloud.login}
-        className="mt-4 px-4 py-2 rounded-full border border-amber-500 text-sm font-bold"
-      >
-        {social.me ? 'Sign out' : 'Sign in with Google'}
-      </button>
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <button
+          onClick={social.me ? cloud.logout : cloud.login}
+          className="px-4 py-2 rounded-full border border-amber-500 text-sm font-bold"
+        >
+          {social.me ? 'Sign out' : 'Sign in with Google'}
+        </button>
+        {onOpenAdmin && (
+          <button
+            type="button"
+            onClick={onOpenAdmin}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#d4af67] text-[#0e261f] text-sm font-extrabold shadow-md hover:bg-[#e0be78] transition"
+          >
+            <ShieldCheck size={15} />
+            <span>አስተዳደር</span>
+          </button>
+        )}
+      </div>
       <div className="grid grid-cols-2 my-5 py-5 rounded-3xl bg-gradient-to-br from-[#3F5BD9] to-[#263EA8] text-white shadow-xl text-center">
         <div>
           <p className="text-2xl font-bold">{mine.length}</p>

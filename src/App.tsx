@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Home, Inbox, PlusSquare, Search, User, Users } from 'lucide-react';
+import { Home, Inbox, PlusSquare, Search, ShieldCheck, User, Users } from 'lucide-react';
 import * as cloud from './cloud';
 import { FeedView } from './components/FeedView';
 import { Chat, Friends, InboxView, Profile, UserPage } from './components/SocialViews';
@@ -119,6 +119,8 @@ export default function App() {
     cloud.dismissLiveInvite(roomId);
   };
   const [me, setMe] = useState<cloud.User | null>(null);
+  const [isDbAdmin, setIsDbAdmin] = useState(false);
+  const [adminOpenSignal, setAdminOpenSignal] = useState(0);
   const [posts, setPosts] = useState<PostDoc[]>(() => cloud.loadCachedPosts());
   const [postsReady, setPostsReady] = useState<boolean>(() => cloud.loadCachedPosts().length > 0);
   const [people, setPeople] = useState<PersonProfile[]>([]);
@@ -135,6 +137,24 @@ export default function App() {
       }),
     []
   );
+  useEffect(() => {
+    if (!me) {
+      setIsDbAdmin(false);
+      return;
+    }
+    let active = true;
+    cloud.isAdmin(me.uid).then(
+      (ok) => {
+        if (active) setIsDbAdmin(ok);
+      },
+      () => {
+        if (active) setIsDbAdmin(false);
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, [me]);
   useEffect(
     () =>
       cloud.watchPosts((next) => {
@@ -215,6 +235,22 @@ export default function App() {
       .finally(() => setSending(null));
   };
 
+  const isAdmin = cloud.isMarketAdmin(me) || isDbAdmin;
+  const openAdmin = useCallback(() => {
+    setView(null);
+    setChat(null);
+    setQuery(null);
+    setTab('home');
+    setFeedMode('shop');
+    setAdminOpenSignal((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
+    if (tab !== 'home' || feedMode !== 'shop') {
+      setAdminOpenSignal(0);
+    }
+  }, [tab, feedMode]);
+
   const inSubView = Boolean(me && (chat || view));
   const onHomeFeed = tab === 'home' && !inSubView;
   const onLiveStudio = tab === 'live' && !inSubView;
@@ -237,9 +273,9 @@ export default function App() {
       <div className="relative flex flex-col w-full max-w-md h-full bg-slate-900 text-white overflow-hidden">
         {!onLiveStudio && (
         <header
-          className={`flex items-center flex-nowrap gap-1.5 px-2.5 py-2.5 z-30 ${
+          className={`flex flex-col z-30 ${
             onHomeFeed
-              ? `absolute top-0 inset-x-0 ${
+              ? `absolute top-0 inset-x-0 pointer-events-none ${
                   feedMode === 'shop'
                     ? 'header-light bg-transparent'
                     : 'bg-gradient-to-b from-black/55 via-black/20 to-transparent'
@@ -247,83 +283,108 @@ export default function App() {
               : 'header-light relative'
           }`}
         >
-          <button
-            type="button"
-            aria-label="VidVibe Home"
-            onClick={() => {
-              setTab('home');
-              setFeedMode('foryou');
-              setQuery(null);
-              setView(null);
-              setChat(null);
-            }}
-            className="shrink-0 flex items-center"
-          >
-            <Logo />
-          </button>
-
-          {onHomeFeed ? (
-            <div className="flex items-center justify-center gap-1 flex-1 min-w-0 flex-nowrap">
-              {(
-                [
-                  ['following', 'Following'],
-                  ['foryou', 'For You'],
-                  ['shop', 'Shop'],
-                ] as const
-              ).map(([k, label]) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => setFeedMode(k)}
-                  className={`px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap shrink-0 transition ${
-                    feedMode === k
-                      ? 'bg-amber-500 text-slate-900 shadow-md'
-                      : feedMode === 'shop'
-                      ? 'bg-white/75 border border-[#d9d3c7]/80 text-[#1d1b22]'
-                      : 'text-white/95 drop-shadow-[0_1px_3px_rgba(0,0,0,0.8)] hover:bg-white/15'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <h1 className="text-lg font-extrabold tracking-tight whitespace-nowrap truncate">
-              VidVibe
-            </h1>
-          )}
-
-          <div className={`flex items-center gap-1.5 shrink-0 ${onHomeFeed ? '' : 'ml-auto'}`}>
+          <div className="flex items-center flex-nowrap gap-1.5 px-2.5 py-2.5 pointer-events-auto">
             <button
               type="button"
-              aria-label="Search"
+              aria-label="VidVibe Home"
               onClick={() => {
                 setTab('home');
-                setQuery('');
+                setFeedMode('foryou');
+                setQuery(null);
+                setView(null);
+                setChat(null);
               }}
-              className="w-8 h-8 rounded-full glass flex items-center justify-center shrink-0"
+              className="shrink-0 flex items-center"
             >
-              <Search size={16} />
+              <Logo />
             </button>
-            <button
-              type="button"
-              onClick={() => setTab('live')}
-              className={`relative px-2.5 py-1 rounded-full text-[11px] font-extrabold border whitespace-nowrap shrink-0 ${
-                isLive
-                  ? 'bg-red-600 border-red-600 text-white'
-                  : isLightHeader
-                  ? 'bg-white/80 border-[#d9d3c7] text-[#1d1b22]'
-                  : 'bg-black/25 border-white/30 text-white backdrop-blur-sm'
-              }`}
-            >
-              ● LIVE
-              {liveInviteCount > 0 && !isLive && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-600 text-white text-[9px] font-extrabold flex items-center justify-center">
-                  {liveInviteCount}
-                </span>
+
+            {onHomeFeed ? (
+              <div className="flex items-center justify-center gap-1 flex-1 min-w-0 flex-nowrap">
+                {(
+                  [
+                    ['following', 'Following'],
+                    ['foryou', 'For You'],
+                    ['shop', 'Shop'],
+                  ] as const
+                ).map(([k, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setFeedMode(k)}
+                    className={`px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap shrink-0 transition ${
+                      feedMode === k
+                        ? 'bg-amber-500 text-slate-900 shadow-md'
+                        : feedMode === 'shop'
+                        ? 'bg-white/75 border border-[#d9d3c7]/80 text-[#1d1b22]'
+                        : 'text-white/95 drop-shadow-[0_1px_3px_rgba(0,0,0,0.8)] hover:bg-white/15'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <h1 className="text-lg font-extrabold tracking-tight whitespace-nowrap truncate">
+                VidVibe
+              </h1>
+            )}
+
+            <div className={`flex items-center gap-1.5 shrink-0 ${onHomeFeed ? '' : 'ml-auto'}`}>
+              {!onHomeFeed && isAdmin && (
+                <button
+                  type="button"
+                  onClick={openAdmin}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#d4af67] text-[#0e261f] text-[11px] font-extrabold shadow-sm whitespace-nowrap shrink-0 hover:bg-[#e0be78] transition"
+                >
+                  <ShieldCheck size={13} />
+                  <span>አስተዳደር</span>
+                </button>
               )}
-            </button>
+              <button
+                type="button"
+                aria-label="Search"
+                onClick={() => {
+                  setTab('home');
+                  setQuery('');
+                }}
+                className="w-8 h-8 rounded-full glass flex items-center justify-center shrink-0"
+              >
+                <Search size={16} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('live')}
+                className={`relative px-2.5 py-1 rounded-full text-[11px] font-extrabold border whitespace-nowrap shrink-0 ${
+                  isLive
+                    ? 'bg-red-600 border-red-600 text-white'
+                    : isLightHeader
+                    ? 'bg-white/80 border-[#d9d3c7] text-[#1d1b22]'
+                    : 'bg-black/25 border-white/30 text-white backdrop-blur-sm'
+                }`}
+              >
+                ● LIVE
+                {liveInviteCount > 0 && !isLive && (
+                  <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-600 text-white text-[9px] font-extrabold flex items-center justify-center">
+                    {liveInviteCount}
+                  </span>
+                )}
+              </button>
+            </div>
           </div>
+
+          {onHomeFeed && feedMode !== 'shop' && isAdmin && (
+            <div className="flex justify-end px-2.5 pb-1.5 pointer-events-none">
+              <button
+                type="button"
+                onClick={openAdmin}
+                className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#d4af67] text-[#0e261f] text-[11px] font-extrabold shadow-lg border border-[#f5e5b6]/70 hover:bg-[#e0be78] transition"
+              >
+                <ShieldCheck size={13} />
+                <span>አስተዳደር</span>
+              </button>
+            </div>
+          )}
         </header>
         )}
 
@@ -419,6 +480,7 @@ export default function App() {
                   setMode={setFeedMode}
                   introActive={!splashDone}
                   loading={!postsReady}
+                  adminOpenSignal={adminOpenSignal}
                 />
               )}
               {tab === 'inbox' && (
@@ -485,6 +547,7 @@ export default function App() {
                   videos={feed}
                   name={name}
                   toast={toast}
+                  onOpenAdmin={isAdmin ? openAdmin : undefined}
                 />
               )}
             </>
