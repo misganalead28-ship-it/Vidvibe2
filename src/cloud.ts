@@ -371,7 +371,7 @@ export async function publish(
   const music = payload.musicFile
     ? (await uploadMedia(payload.musicFile, () => {}, 'auto', 'music')).secure_url
     : payload.music || '';
-  const transform = isImage ? 'f_jpg,q_auto' : 'f_mp4,vc_h264,q_auto';
+  const transform = isImage ? 'f_jpg,q_auto' : 'f_mp4,vc_h264,q_auto:eco,w_720,ac_aac';
   const src =
     uploaded.provider === 'cloudinary'
       ? uploaded.secure_url.replace('/upload/', `/upload/${transform}/`)

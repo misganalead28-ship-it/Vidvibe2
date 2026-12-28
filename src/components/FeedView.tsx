@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Bookmark, Heart, Loader2, MessageCircle, Play, RefreshCw, Send, Share2, X } from 'lucide-react';
 import { trackUrl } from '../music';
 import * as cloud from '../cloud';
@@ -7,13 +7,55 @@ import { TextLayer } from './TextLayer';
 import Market from './Market';
 import { maskContactText } from '../contactMask';
 
+const CLOUDINARY_VIDEO_TRANSFORM = 'f_mp4,vc_h264,q_auto:eco,w_720,ac_aac';
+const CLOUDINARY_POSTER_TRANSFORM = 'so_0,f_jpg,q_auto:eco,w_720';
+
+function optimizeVideoSrc(src: string): string {
+  if (!src) return src;
+  if (src.includes('res.cloudinary.com') && src.includes('/video/upload/')) {
+    if (src.includes(`/video/upload/${CLOUDINARY_VIDEO_TRANSFORM}/`)) return src;
+    let replaced = src;
+    if (src.includes('/video/upload/f_mp4,vc_h264,q_auto/')) {
+      replaced = src.replace(
+        '/video/upload/f_mp4,vc_h264,q_auto/',
+        `/video/upload/${CLOUDINARY_VIDEO_TRANSFORM}/`
+      );
+    } else if (/\/video\/upload\/v\d+\//.test(src)) {
+      replaced = src.replace('/video/upload/', `/video/upload/${CLOUDINARY_VIDEO_TRANSFORM}/`);
+    }
+    return replaced.replace(/\.(mov|webm|m4v)(\?.*)?$/i, '.mp4$2');
+  }
+  if (src.includes('ik.imagekit.io') && !/[?&](tr|ik-s)=/.test(src)) {
+    const sep = src.includes('?') ? '&' : '?';
+    return `${src}${sep}tr=w-720,q-65,f-mp4`;
+  }
+  return src;
+}
+
 function getVideoPoster(src: string): string | undefined {
   if (!src) return undefined;
   if (src.includes('res.cloudinary.com') && src.includes('/video/upload/')) {
-    const withTransform = src.includes('/video/upload/f_mp4,vc_h264,q_auto/')
-      ? src.replace('/video/upload/f_mp4,vc_h264,q_auto/', '/video/upload/so_0,f_jpg,q_auto,w_720/')
-      : src.replace('/video/upload/', '/video/upload/so_0,f_jpg,q_auto,w_720/');
+    let withTransform: string;
+    if (src.includes(`/video/upload/${CLOUDINARY_VIDEO_TRANSFORM}/`)) {
+      withTransform = src.replace(
+        `/video/upload/${CLOUDINARY_VIDEO_TRANSFORM}/`,
+        `/video/upload/${CLOUDINARY_POSTER_TRANSFORM}/`
+      );
+    } else if (src.includes('/video/upload/f_mp4,vc_h264,q_auto/')) {
+      withTransform = src.replace(
+        '/video/upload/f_mp4,vc_h264,q_auto/',
+        `/video/upload/${CLOUDINARY_POSTER_TRANSFORM}/`
+      );
+    } else if (/\/video\/upload\/v\d+\//.test(src)) {
+      withTransform = src.replace('/video/upload/', `/video/upload/${CLOUDINARY_POSTER_TRANSFORM}/`);
+    } else {
+      return undefined;
+    }
     return withTransform.replace(/\.(mp4|mov|webm|m4v)(\?.*)?$/i, '.jpg$2');
+  }
+  if (src.includes('ik.imagekit.io') && !/[?&]ik-s=/.test(src)) {
+    const base = src.split('?')[0].replace(/\/$/, '');
+    return `${base}/ik-thumbnail.jpg?tr=so-0,w-720,q-60`;
   }
   return undefined;
 }
@@ -41,24 +83,26 @@ function Action({ label, onClick, children, text }: ActionProps) {
 interface SlideProps {
   slotKey: string;
   isCurrent: boolean;
+  isNext: boolean;
   near: boolean;
   onProfile: (uid: string) => void;
   onTag: (tag: string) => void;
   saved: boolean;
-  onSave: () => void;
+  onSave: (id: string) => void;
   following: boolean;
-  onFollow: () => void;
+  onFollow: (uid: string, alreadyFollowing: boolean) => void;
   v: FeedPost;
   active: boolean;
-  onLike: () => void;
-  onComments: () => void;
-  onShare: () => void;
+  onLike: (id: string) => void;
+  onComments: (id: string) => void;
+  onShare: (v: FeedPost) => void;
   isAdmin?: boolean;
 }
 
-function Slide({
+const Slide = memo(function Slide({
   slotKey,
   isCurrent,
+  isNext,
   near,
   onProfile,
   onTag,
@@ -75,6 +119,7 @@ function Slide({
 }: SlideProps) {
   const ref = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const seekRef = useRef<HTMLInputElement | null>(null);
   const timerRef = useRef<number | null>(null);
   const retryTimerRef = useRef<number | null>(null);
   const autoRetriesRef = useRef(0);
@@ -84,15 +129,22 @@ function Slide({
   const [paused, setPaused] = useState(false);
   const [loading, setLoading] = useState(v.kind !== 'image');
   const [failed, setFailed] = useState(false);
-  const [progress, setProgress] = useState(0);
+  const [useRawSrc, setUseRawSrc] = useState(false);
   const [burst, setBurst] = useState(false);
 
+  const optimizedSrc = useMemo(
+    () => (v.kind === 'image' ? v.src : optimizeVideoSrc(v.src)),
+    [v.kind, v.src]
+  );
+  const videoSrc = useRawSrc ? v.src : optimizedSrc;
   const poster = useMemo(() => (v.kind === 'image' ? undefined : getVideoPoster(v.src)), [v.kind, v.src]);
 
   useEffect(() => {
     setFailed(false);
+    setUseRawSrc(false);
     setLoading(v.kind !== 'image');
     autoRetriesRef.current = 0;
+    if (seekRef.current) seekRef.current.value = '0';
   }, [v.src, v.kind]);
 
   useEffect(() => {
@@ -144,7 +196,7 @@ function Slide({
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
-      if (!v.liked) onLike();
+      if (!v.liked) onLike(v.id);
       setBurst(true);
       window.setTimeout(() => setBurst(false), 700);
     } else {
@@ -208,6 +260,7 @@ function Slide({
       data-id={v.id}
       data-slot={slotKey}
       className="relative isolate w-full h-full snap-start bg-black overflow-hidden text-white"
+      style={{ contain: 'layout paint style' }}
     >
       {v.kind === 'image' ? (
         <img
@@ -227,14 +280,14 @@ function Slide({
           className="w-full h-full object-contain"
           style={{ filter: v.filter || 'none' }}
         />
-      ) : (
+      ) : near ? (
         <video
           ref={ref}
-          src={v.src}
+          src={videoSrc}
           poster={poster}
           loop
           playsInline
-          preload={isCurrent ? 'auto' : near ? 'metadata' : 'none'}
+          preload={isCurrent || isNext ? 'auto' : 'metadata'}
           onLoadStart={() => {
             if (isCurrent) setLoading(true);
           }}
@@ -268,6 +321,10 @@ function Slide({
           onError={() => {
             if (autoRetriesRef.current < 1) {
               autoRetriesRef.current += 1;
+              if (!useRawSrc && optimizedSrc !== v.src) {
+                setUseRawSrc(true);
+                return;
+              }
               if (retryTimerRef.current !== null) window.clearTimeout(retryTimerRef.current);
               retryTimerRef.current = window.setTimeout(() => {
                 const el = ref.current;
@@ -291,16 +348,33 @@ function Slide({
             const b = v.end || el.duration;
             if (v.end && el.currentTime >= b) el.currentTime = a;
             if (el.currentTime < a - 0.5) el.currentTime = a;
-            setProgress(b > a ? ((el.currentTime - a) / (b - a)) * 100 : 0);
+            if (seekRef.current && Number.isFinite(b) && b > a) {
+              seekRef.current.value = String(((el.currentTime - a) / (b - a)) * 100);
+            }
           }}
           className="w-full h-full object-cover"
           style={{ filter: v.filter || 'none' }}
         />
+      ) : poster ? (
+        <img
+          src={poster}
+          alt=""
+          aria-hidden="true"
+          loading="lazy"
+          decoding="async"
+          onError={(e) => {
+            e.currentTarget.style.display = 'none';
+          }}
+          className="w-full h-full object-cover"
+          style={{ filter: v.filter || 'none' }}
+        />
+      ) : (
+        <div className="w-full h-full bg-black" />
       )}
 
-      <TextLayer text={v.text} look={v.textStyle} />
+      {near && <TextLayer text={v.text} look={v.textStyle} />}
 
-      {v.music && <audio ref={audioRef} src={trackUrl(v.music)} loop preload="none" />}
+      {near && v.music && <audio ref={audioRef} src={trackUrl(v.music)} loop preload="none" />}
 
       {loading && !failed && active && v.kind !== 'image' && (
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
@@ -340,14 +414,15 @@ function Slide({
         />
       )}
 
-      {v.kind !== 'image' && (
+      {near && v.kind !== 'image' && (
         <input
+          ref={seekRef}
           type="range"
           aria-label="Seek"
           min={0}
           max={100}
           step={0.1}
-          value={progress}
+          defaultValue={0}
           onChange={(e) => {
             const el = ref.current;
             if (!el) return;
@@ -356,7 +431,6 @@ function Slide({
             const pct = Number(e.target.value);
             if (Number.isFinite(b) && b > a) {
               el.currentTime = a + ((b - a) * pct) / 100;
-              setProgress(pct);
             }
           }}
           className="absolute bottom-0 inset-x-0 w-full h-4 z-20 cursor-pointer"
@@ -364,93 +438,97 @@ function Slide({
         />
       )}
 
-      <div className="absolute right-2 bottom-4 z-10 flex flex-col gap-3 items-center">
-        <div className="relative mb-2">
-          <div
-            role="button"
-            tabIndex={0}
-            aria-label={'Open profile of ' + v.creator}
-            onClick={() => v.uid && onProfile(v.uid)}
-            onKeyDown={(e) => {
-              if ((e.key === 'Enter' || e.key === ' ') && v.uid) onProfile(v.uid);
-            }}
-            className="cursor-pointer w-12 h-12 rounded-full overflow-hidden border-2 border-white bg-emerald-800 flex items-center justify-center font-bold text-white shadow-lg"
-          >
-            {v.photo ? (
-              <img
-                src={v.photo}
-                alt={v.creator}
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              v.creator.charAt(0)
+      {near && (
+        <div className="absolute right-2 bottom-4 z-10 flex flex-col gap-3 items-center">
+          <div className="relative mb-2">
+            <div
+              role="button"
+              tabIndex={0}
+              aria-label={'Open profile of ' + v.creator}
+              onClick={() => v.uid && onProfile(v.uid)}
+              onKeyDown={(e) => {
+                if ((e.key === 'Enter' || e.key === ' ') && v.uid) onProfile(v.uid);
+              }}
+              className="cursor-pointer w-12 h-12 rounded-full overflow-hidden border-2 border-white bg-emerald-800 flex items-center justify-center font-bold text-white shadow-lg"
+            >
+              {v.photo ? (
+                <img
+                  src={v.photo}
+                  alt={v.creator}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                v.creator.charAt(0)
+              )}
+            </div>
+            {v.uid && !v.mine && !following && (
+              <button
+                aria-label={'Follow ' + v.creator}
+                onClick={() => v.uid && onFollow(v.uid, following)}
+                className="absolute -bottom-2 left-1/2 -ml-3 w-6 h-6 rounded-full bg-red-600 text-white text-lg font-bold leading-none flex items-center justify-center"
+              >
+                +
+              </button>
             )}
           </div>
-          {v.uid && !v.mine && !following && (
-            <button
-              aria-label={'Follow ' + v.creator}
-              onClick={onFollow}
-              className="absolute -bottom-2 left-1/2 -ml-3 w-6 h-6 rounded-full bg-red-600 text-white text-lg font-bold leading-none flex items-center justify-center"
-            >
-              +
-            </button>
+          <Action label="Like" onClick={() => onLike(v.id)} text={v.likes}>
+            <Heart color="#ff2d55" fill={v.liked ? '#ff2d55' : 'none'} />
+          </Action>
+          <Action label="Comment" onClick={() => onComments(v.id)} text={v.comments.length}>
+            <MessageCircle color="#ffffff" />
+          </Action>
+          <Action label="Save" onClick={() => onSave(v.id)} text="Save">
+            <Bookmark color="#ffd400" fill={saved ? '#ffd400' : 'none'} />
+          </Action>
+          <Action label="Share" onClick={() => onShare(v)} text="Share">
+            <Share2 color="#ffffff" />
+          </Action>
+        </div>
+      )}
+
+      {near && (
+        <div className="absolute left-0 bottom-0 right-0 pr-20 p-4 pt-16 bg-gradient-to-t from-black to-transparent pointer-events-none drop-shadow-lg text-white">
+          <p className="font-bold">{v.creator}</p>
+          {v.caption && (
+            <p className="text-sm leading-relaxed break-words">
+              {(v.cat === 'Market' && !isAdmin ? maskContactText(v.caption) : v.caption)
+                .split(/(#[\p{L}\p{M}\p{N}_]+)/u)
+                .map((part, i) =>
+                  i % 2 ? (
+                    <button
+                      key={i}
+                      onClick={() => onTag(part)}
+                      className="pointer-events-auto font-bold text-amber-400"
+                    >
+                      {part}
+                    </button>
+                  ) : (
+                    part
+                  )
+                )}
+            </p>
+          )}
+          {v.cat === 'Market' ? (
+            isAdmin && v.phone ? (
+              <div className="mt-1 flex items-center gap-2 text-xs text-amber-300 pointer-events-auto">
+                <span className="font-semibold">የአስተዳደር እይታ፦</span>
+                <a
+                  href={`tel:${v.phone.replace(/[^\d+]/g, '')}`}
+                  className="underline font-bold tabular-nums"
+                >
+                  {v.phone}
+                </a>
+              </div>
+            ) : null
+          ) : (
+            v.phone && <p className="text-xs text-amber-400 mt-1">{v.phone}</p>
           )}
         </div>
-        <Action label="Like" onClick={onLike} text={v.likes}>
-          <Heart color="#ff2d55" fill={v.liked ? '#ff2d55' : 'none'} />
-        </Action>
-        <Action label="Comment" onClick={onComments} text={v.comments.length}>
-          <MessageCircle color="#ffffff" />
-        </Action>
-        <Action label="Save" onClick={onSave} text="Save">
-          <Bookmark color="#ffd400" fill={saved ? '#ffd400' : 'none'} />
-        </Action>
-        <Action label="Share" onClick={onShare} text="Share">
-          <Share2 color="#ffffff" />
-        </Action>
-      </div>
-
-      <div className="absolute left-0 bottom-0 right-0 pr-20 p-4 pt-16 bg-gradient-to-t from-black to-transparent pointer-events-none drop-shadow-lg text-white">
-        <p className="font-bold">{v.creator}</p>
-        {v.caption && (
-          <p className="text-sm leading-relaxed break-words">
-            {(v.cat === 'Market' && !isAdmin ? maskContactText(v.caption) : v.caption)
-              .split(/(#[\p{L}\p{M}\p{N}_]+)/u)
-              .map((part, i) =>
-                i % 2 ? (
-                  <button
-                    key={i}
-                    onClick={() => onTag(part)}
-                    className="pointer-events-auto font-bold text-amber-400"
-                  >
-                    {part}
-                  </button>
-                ) : (
-                  part
-                )
-              )}
-          </p>
-        )}
-        {v.cat === 'Market' ? (
-          isAdmin && v.phone ? (
-            <div className="mt-1 flex items-center gap-2 text-xs text-amber-300 pointer-events-auto">
-              <span className="font-semibold">የአስተዳደር እይታ፦</span>
-              <a
-                href={`tel:${v.phone.replace(/[^\d+]/g, '')}`}
-                className="underline font-bold tabular-nums"
-              >
-                {v.phone}
-              </a>
-            </div>
-          ) : null
-        ) : (
-          v.phone && <p className="text-xs text-amber-400 mt-1">{v.phone}</p>
-        )}
-      </div>
+      )}
     </section>
   );
-}
+});
 
 interface FeedProps {
   onProfile: (uid: string) => void;
@@ -484,6 +562,7 @@ export function FeedView({
   loading = false,
 }: FeedProps) {
   const box = useRef<HTMLDivElement | null>(null);
+  const prevModeRef = useRef(mode);
   const [activeSlot, setActiveSlot] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [text, setText] = useState('');
@@ -546,11 +625,17 @@ export function FeedView({
       : displayList[0]?.slotKey || null;
 
   useEffect(() => {
-    const container = box.current;
-    if (container && mode !== 'shop') container.scrollTop = 0;
-    setCycles(initialCycles);
-    setActiveSlot(list.length ? `${list[0].id}__0__0` : null);
-  }, [ids, mode]);
+    const modeChanged = prevModeRef.current !== mode;
+    prevModeRef.current = mode;
+    if (modeChanged) {
+      const container = box.current;
+      if (container && mode !== 'shop') container.scrollTop = 0;
+      setCycles(initialCycles);
+      setActiveSlot(list.length ? `${list[0].id}__0__0` : null);
+    } else {
+      setCycles((c) => Math.max(c, initialCycles));
+    }
+  }, [ids, mode, initialCycles]);
 
   useEffect(() => {
     const container = box.current;
@@ -581,18 +666,48 @@ export function FeedView({
     }
   }, [activeSlotIdx, displayList.length, list.length]);
 
-  const share = async (v: FeedPost) => {
-    const msg = `${v.caption ? v.caption + ' ' : ''}(${v.creator}) - VidVibe`;
-    try {
-      if (navigator.share) await navigator.share({ title: 'VidVibe', text: msg });
-      else {
-        await navigator.clipboard.writeText(msg);
-        toast('Copied');
+  const isAdmin = cloud.isMarketAdmin(social.me);
+
+  const share = useCallback(
+    async (v: FeedPost) => {
+      const msg = `${v.caption ? v.caption + ' ' : ''}(${v.creator}) - VidVibe`;
+      try {
+        if (navigator.share) await navigator.share({ title: 'VidVibe', text: msg });
+        else {
+          await navigator.clipboard.writeText(msg);
+          toast('Copied');
+        }
+      } catch (e) {
+        if ((e as { name?: string })?.name !== 'AbortError') toast('Couldn’t share');
       }
-    } catch (e) {
-      if ((e as { name?: string })?.name !== 'AbortError') toast('Couldn’t share');
-    }
-  };
+    },
+    [toast]
+  );
+
+  const handleSave = useCallback((id: string) => toggle('saved', id), [toggle]);
+
+  const handleFollow = useCallback(
+    (uid: string, alreadyFollowing: boolean) => {
+      if (social.me) cloud.setFollow(uid, !alreadyFollowing);
+      else cloud.login();
+    },
+    [social.me]
+  );
+
+  const handleLike = useCallback(
+    (id: string) =>
+      update(id, (x) => ({
+        ...x,
+        liked: !x.liked,
+        likes: x.likes + (x.liked ? -1 : 1),
+      })),
+    [update]
+  );
+
+  const handleComments = useCallback((id: string) => {
+    setOpenId(id);
+    setText('');
+  }, []);
 
   const postComment = () => {
     if (!openId || !text.trim()) return;
@@ -604,7 +719,7 @@ export function FeedView({
     <div className="relative h-full">
       <div
         ref={box}
-        className={`relative z-0 h-full overflow-y-scroll snap-y snap-mandatory no-scrollbar ${
+        className={`relative z-0 h-full overflow-y-scroll overscroll-y-contain snap-y snap-mandatory no-scrollbar ${
           mode === 'shop' ? 'invisible pointer-events-none' : ''
         }`}
       >
@@ -615,31 +730,19 @@ export function FeedView({
             slotKey={slotKey}
             v={v}
             saved={social.saved.includes(v.id)}
-            onSave={() => toggle('saved', v.id)}
+            onSave={handleSave}
             following={!!v.uid && social.follows.includes(v.uid)}
-            onFollow={() => {
-              if (!v.uid) return;
-              if (social.me) cloud.setFollow(v.uid, !social.follows.includes(v.uid));
-              else cloud.login();
-            }}
+            onFollow={handleFollow}
             isCurrent={slotKey === effectiveActiveSlot}
+            isNext={idx === activeSlotIdx + 1}
             active={!introActive && slotKey === effectiveActiveSlot}
             onTag={setQuery}
             onProfile={onProfile}
             near={Math.abs(idx - activeSlotIdx) <= 1}
-            onLike={() =>
-              update(v.id, (x) => ({
-                ...x,
-                liked: !x.liked,
-                likes: x.likes + (x.liked ? -1 : 1),
-              }))
-            }
-            onComments={() => {
-              setOpenId(v.id);
-              setText('');
-            }}
-            onShare={() => share(v)}
-            isAdmin={cloud.isMarketAdmin(social.me)}
+            onLike={handleLike}
+            onComments={handleComments}
+            onShare={share}
+            isAdmin={isAdmin}
           />
         ))}
         {mode !== 'shop' && !list.length && (
